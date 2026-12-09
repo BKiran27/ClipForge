@@ -29,6 +29,8 @@ export class Downloader {
             ...ytCmd,
             "--cookies-from-browser",
             cookiesBrowser,
+            "--no-playlist",
+            "--no-warnings",
             "--dump-json",
             "--no-download",
             videoUrl,
@@ -38,7 +40,7 @@ export class Downloader {
         const out = await new Response(metaProc.stdout).text();
         const exit = await metaProc.exited;
         if (exit === 0 && out.trim()) {
-          metaJson = out;
+          metaJson = out.trim().split(/\r?\n/)[0];
           metadataFetched = true;
         }
       } catch {
@@ -48,15 +50,36 @@ export class Downloader {
 
     // Standard metadata fetch without cookies
     if (!metadataFetched) {
-      const metaProc = Bun.spawn([...ytCmd, "--dump-json", "--no-download", videoUrl], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const out = await new Response(metaProc.stdout).text();
-      const err = await new Response(metaProc.stderr).text();
-      const exit = await metaProc.exited;
+      let metaProc = Bun.spawn(
+        [...ytCmd, "--no-playlist", "--no-warnings", "--dump-json", "--no-download", videoUrl],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      let out = await new Response(metaProc.stdout).text();
+      let err = await new Response(metaProc.stderr).text();
+      let exit = await metaProc.exited;
+
+      if (exit !== 0 || !out.trim()) {
+        log.warn("Default metadata fetch failed, retrying with mobile/web extractor args...");
+        metaProc = Bun.spawn(
+          [
+            ...ytCmd,
+            "--no-playlist",
+            "--no-warnings",
+            "--extractor-args",
+            "youtube:player_client=android,web",
+            "--dump-json",
+            "--no-download",
+            videoUrl,
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        out = await new Response(metaProc.stdout).text();
+        err = await new Response(metaProc.stderr).text();
+        exit = await metaProc.exited;
+      }
+
       if (exit !== 0) throw new Error(`yt-dlp metadata failed: ${err}`);
-      metaJson = out;
+      metaJson = out.trim().split(/\r?\n/)[0];
     }
 
     const meta = JSON.parse(metaJson);
@@ -167,22 +190,56 @@ export class Downloader {
       dlExit = await dlProc.exited;
     }
 
+    // Retry 3: Android/web extractor args fallback
+    if (dlExit !== 0) {
+      log.warn("Retrying download with android/web player client...");
+      const clientFallbackArgs = [
+        ...ytCmd,
+        ...ffmpegArgs,
+        "--extractor-args",
+        "youtube:player_client=android,web",
+        "-f",
+        "best/b",
+        "--merge-output-format",
+        "mp4",
+        "-o",
+        outputPath,
+        "--no-playlist",
+        videoUrl,
+      ];
+      dlProc = Bun.spawn(clientFallbackArgs, { stdout: "inherit", stderr: "pipe" });
+      dlExit = await dlProc.exited;
+    }
+
     if (dlExit !== 0) {
       const errText = await new Response(dlProc.stderr).text();
       throw new Error(`yt-dlp download failed with exit code ${dlExit}: ${errText}`);
     }
 
-    if (!(await Bun.file(outputPath).exists())) {
-      throw new Error(`Download completed but file not found: ${outputPath}`);
+    let resolvedPath = outputPath;
+    if (!(await Bun.file(resolvedPath).exists())) {
+      const altExts = [".mkv", ".webm"];
+      const altFound = altExts.map((ext) => join(outputDir, `${videoId}${ext}`));
+      let matched = "";
+      for (const cand of altFound) {
+        if (await Bun.file(cand).exists()) {
+          matched = cand;
+          break;
+        }
+      }
+      if (!matched) {
+        throw new Error(`Download completed but file not found: ${outputPath}`);
+      }
+      resolvedPath = matched;
     }
 
-    log.info(`Downloaded: ${outputPath}`);
+    log.info(`Downloaded: ${resolvedPath}`);
     return {
       videoId,
       title,
       duration,
       uploadDate,
-      filePath: outputPath,
+      filePath: resolvedPath,
       thumbnail,
       channel,
       heatmap,

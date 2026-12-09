@@ -3,7 +3,7 @@ import { PipelineOrchestrator } from "../pipeline/orchestrator";
 import { PipelineStage, type VideoMetadata } from "../pipeline/types";
 import { loadConfig, type Config } from "../config";
 import { listFiles, fileExists, cleanRunArtifacts } from "../utils/fs";
-import { createLogger, subscribeLogs, type LogEntry } from "../utils/logger";
+import { createLogger } from "../utils/logger";
 import { getFfmpegBin, getPythonBin, getYtDlpCommand } from "../utils/exec";
 import { buildZipArchive } from "../utils/zip";
 import { basename, join, resolve, sep } from "path";
@@ -14,28 +14,6 @@ export function startWebServer(port: number = 3000) {
   let config = loadConfig();
   const checkpoint = new CheckpointManager(config.paths.checkpointDb);
   let activeOrchestrator: PipelineOrchestrator | null = null;
-  let activeRunId: string | null = null;
-
-  // Run logs buffer (runId -> string[])
-  const runLogsMap = new Map<string, string[]>();
-  const globalRecentLogs: string[] = [];
-
-  // Subscribe to all pipeline log events across all modules
-  subscribeLogs((entry: LogEntry) => {
-    const formatted = `[${entry.timestamp}] [${entry.level}] [${entry.module}] ${entry.message}`;
-    globalRecentLogs.push(formatted);
-    if (globalRecentLogs.length > 200) globalRecentLogs.shift();
-
-    if (activeRunId) {
-      let logs = runLogsMap.get(activeRunId);
-      if (!logs) {
-        logs = [];
-        runLogsMap.set(activeRunId, logs);
-      }
-      logs.push(formatted);
-      if (logs.length > 500) logs.shift();
-    }
-  });
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -64,13 +42,17 @@ export function startWebServer(port: number = 3000) {
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: var(--bg);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(99, 102, 241, 0.12), transparent 36%),
+        radial-gradient(circle at 88% 10%, rgba(236, 72, 153, 0.08), transparent 32%),
+        var(--bg);
       color: var(--text);
       font-family: var(--font);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
     header {
       background: rgba(17, 24, 39, 0.85);
@@ -324,33 +306,60 @@ export function startWebServer(port: number = 3000) {
       background: rgba(239, 68, 68, 0.12);
     }
 
-    .log-box-wrapper {
-      margin-top: 1.25rem;
+    .progress-bar-bg {
+      width: 100%;
+      height: 8px;
+      background: #172036;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 1rem;
     }
-    .log-toolbar {
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #6366f1, #a855f7, #ec4899);
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+    .status-banner {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 0.4rem;
-      font-size: 0.75rem;
-      color: var(--text-muted);
-    }
-    .log-box {
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      line-height: 1.5;
-      background: #060911;
-      border: 1px solid var(--card-border);
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
       border-radius: 10px;
-      padding: 0.85rem;
-      height: 190px;
-      overflow-y: auto;
-      color: #94a3b8;
-      white-space: pre-wrap;
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px solid rgba(99, 102, 241, 0.2);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: #e2e8f0;
     }
-    .log-box::-webkit-scrollbar { width: 6px; }
-    .log-box::-webkit-scrollbar-track { background: #060911; }
-    .log-box::-webkit-scrollbar-thumb { background: #1f293d; border-radius: 3px; }
+    .status-banner.completed {
+      background: rgba(16, 185, 129, 0.1);
+      border-color: rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+    }
+    .status-banner.failed {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+    .run-thumb {
+      width: 48px;
+      height: 36px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #1e293b;
+      flex-shrink: 0;
+    }
+    @media (max-width: 640px) {
+      header { padding: 0.75rem 1rem; }
+      .card { padding: 1.25rem; }
+      main { padding: 1.25rem 0.9rem; gap: 1.25rem; }
+      .nav-actions { gap: 0.5rem; }
+      .btn-secondary span:last-child { display: none; }
+    }
 
     .clips-grid {
       display: grid;
@@ -780,51 +789,49 @@ export function startWebServer(port: number = 3000) {
         <!-- Stage Tracker -->
         <div class="stages-container">
           <div class="stages-header">
-            <span>PIPELINE ENGINE PROGRESS</span>
-            <span id="pipelineTimer" style="color: var(--accent); font-family: var(--mono);">00:00</span>
+            <span>PIPELINE PROGRESS</span>
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <span id="progressPct" style="color: #a5b4fc; font-weight: 800;">0%</span>
+              <span id="pipelineTimer" style="color: var(--text-muted); font-family: var(--mono);">00:00</span>
+            </div>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progressBarFill"></div>
+          </div>
+          <div class="status-banner" id="statusBanner">
+            <span id="statusBannerText">Ready to turn any YouTube video into viral clips.</span>
+            <button class="quick-chip" id="retryActiveBtn" style="display: none;" onclick="retryActiveRun()">🔄 Retry / Resume</button>
           </div>
           <div class="stages">
             <div class="stage-pill" id="stg-DOWNLOAD">
-              <span>Stage 1</span>
-              <span>📥 Download</span>
+              <span>Step 1</span>
+              <span>📥 Fetch Video</span>
             </div>
             <div class="stage-pill" id="stg-TRANSCRIBE">
-              <span>Stage 2</span>
+              <span>Step 2</span>
               <span>📝 Transcribe</span>
             </div>
             <div class="stage-pill" id="stg-IDENTIFY_CLIPS">
-              <span>Stage 3</span>
-              <span>🧠 AI Hooks</span>
+              <span>Step 3</span>
+              <span>🧠 AI Virality</span>
             </div>
             <div class="stage-pill" id="stg-EXTRACT_CLIPS">
-              <span>Stage 4</span>
-              <span>✂️ Extract</span>
+              <span>Step 4</span>
+              <span>✂️ Cut Clips</span>
             </div>
             <div class="stage-pill" id="stg-REMOVE_SILENCE">
-              <span>Stage 5</span>
-              <span>🔇 Desilence</span>
+              <span>Step 5</span>
+              <span>🔇 Trim Pauses</span>
             </div>
             <div class="stage-pill" id="stg-GENERATE_CAPTIONS">
-              <span>Stage 6</span>
+              <span>Step 6</span>
               <span>💬 Captions</span>
             </div>
             <div class="stage-pill" id="stg-COMPOSE_REEL">
-              <span>Stage 7</span>
-              <span>📱 Compose</span>
+              <span>Step 7</span>
+              <span>📱 Render MP4</span>
             </div>
           </div>
-        </div>
-
-        <!-- Terminal Logs -->
-        <div class="log-box-wrapper">
-          <div class="log-toolbar">
-            <span>REAL-TIME TERMINAL OUTPUT</span>
-            <div style="display: flex; gap: 0.5rem;">
-              <button class="quick-chip" onclick="copyLogs()">📋 Copy</button>
-              <button class="quick-chip" onclick="clearLogs()">Clear</button>
-            </div>
-          </div>
-          <div class="log-box" id="logs">ClipForge Studio ready. Enter YouTube URL and click Generate to start.</div>
         </div>
       </div>
 
@@ -1016,7 +1023,7 @@ export function startWebServer(port: number = 3000) {
       }
     }
 
-    async function loadPastRuns() {
+    async function loadPastRuns(autoSelect = false) {
       try {
         const res = await fetch('/api/runs');
         const runs = await res.json();
@@ -1028,20 +1035,36 @@ export function startWebServer(port: number = 3000) {
         container.innerHTML = runs.map(r => {
           const statusClass = r.status === 'completed' ? 'completed' : r.status === 'running' ? 'running' : 'failed';
           const safeId = escapeHtml(r.id);
+          const safeVidId = escapeHtml(r.videoId || '');
           const safeTitle = escapeHtml(r.videoTitle || r.videoId || 'Video');
-          const safeStage = escapeHtml(r.currentStage);
           const safeStatus = escapeHtml(r.status);
+          const stageLabelMap = {
+            DOWNLOAD: 'Fetching Video',
+            TRANSCRIBE: 'Transcribing',
+            IDENTIFY_CLIPS: 'Finding Hooks',
+            EXTRACT_CLIPS: 'Cutting Clips',
+            REMOVE_SILENCE: 'Cleaning Audio',
+            GENERATE_CAPTIONS: 'Captions',
+            COMPOSE_REEL: 'Ready',
+          };
+          const friendlyStage = escapeHtml(stageLabelMap[r.currentStage] || r.currentStage);
+          const thumbHtml = r.videoId && r.videoId.length === 11
+            ? \`<img class="run-thumb" src="https://img.youtube.com/vi/\${safeVidId}/default.jpg" alt="" loading="lazy">\`
+            : '';
           const resumeBtn = r.status === 'failed' || r.status === 'paused'
-            ? \`<button class="quick-chip" data-action="resume" data-id="\${safeId}" title="Resume run">▶️</button>\`
+            ? \`<button class="quick-chip" data-action="resume" data-id="\${safeId}" title="Retry / Resume run">🔄</button>\`
             : '';
           return \`
             <div class="run-item" data-action="load" data-id="\${safeId}">
-              <div style="flex: 1; min-width: 0;">
-                <div class="run-title">\${safeTitle}</div>
-                <div class="run-sub">
-                  <span>\${new Date(r.createdAt).toLocaleDateString()}</span>
-                  <span>•</span>
-                  <span>\${safeStage}</span>
+              <div style="display: flex; align-items: center; gap: 0.7rem; flex: 1; min-width: 0;">
+                \${thumbHtml}
+                <div style="flex: 1; min-width: 0;">
+                  <div class="run-title">\${safeTitle}</div>
+                  <div class="run-sub">
+                    <span>\${new Date(r.createdAt).toLocaleDateString()}</span>
+                    <span>•</span>
+                    <span>\${friendlyStage}</span>
+                  </div>
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 0.4rem;">
@@ -1052,6 +1075,14 @@ export function startWebServer(port: number = 3000) {
             </div>
           \`;
         }).join('');
+
+        if (autoSelect && !activeRunId) {
+          const initial = runs.find(r => r.status === 'running') || runs.find(r => r.status === 'completed');
+          if (initial) {
+            activeRunId = initial.id;
+            startPolling(initial.id);
+          }
+        }
       } catch (e) {
         console.error(e);
       }
@@ -1230,7 +1261,7 @@ export function startWebServer(port: number = 3000) {
           if (data.status === 'completed') {
             showToast('🎉 All clips generated and ready to download!');
           } else {
-            showToast('Pipeline failed. Check terminal logs.', true);
+            showToast('Pipeline paused on an error. Click Retry to resume.', true);
           }
           return true;
         }
@@ -1297,8 +1328,21 @@ export function startWebServer(port: number = 3000) {
       if (url) playVideo(url, title);
     });
 
+    function retryActiveRun() {
+      if (activeRunId) resumeRun(activeRunId);
+    }
+
     function updateUI(data) {
       const stages = ['DOWNLOAD', 'TRANSCRIBE', 'IDENTIFY_CLIPS', 'EXTRACT_CLIPS', 'REMOVE_SILENCE', 'GENERATE_CAPTIONS', 'COMPOSE_REEL'];
+      const stageMessages = {
+        DOWNLOAD: '📥 Downloading video stream & metadata from YouTube...',
+        TRANSCRIBE: '📝 Extracting multi-language audio & captions...',
+        IDENTIFY_CLIPS: '🧠 Analyzing viral hooks & audience replay peaks...',
+        EXTRACT_CLIPS: '✂️ Cutting high-retention clip segments...',
+        REMOVE_SILENCE: '🔇 Trimming silent pauses for snappy pacing...',
+        GENERATE_CAPTIONS: '💬 Generating kinetic word-level captions...',
+        COMPOSE_REEL: '📱 Rendering broadcast-normalized MP4 reels...',
+      };
       const currentIndex = stages.indexOf(data.currentStage);
 
       stages.forEach((stg, i) => {
@@ -1310,10 +1354,37 @@ export function startWebServer(port: number = 3000) {
         else if (i === currentIndex && data.status === 'failed') el.classList.add('failed');
       });
 
-      if (data.logs && data.logs.length) {
-        const logBox = document.getElementById('logs');
-        logBox.innerText = data.logs.join('\\n');
-        logBox.scrollTop = logBox.scrollHeight;
+      // Update Progress Bar & Friendly Status Banner
+      const pctFill = document.getElementById('progressBarFill');
+      const pctText = document.getElementById('progressPct');
+      const banner = document.getElementById('statusBanner');
+      const bannerText = document.getElementById('statusBannerText');
+      const retryBtn = document.getElementById('retryActiveBtn');
+
+      let pct = 0;
+      if (data.status === 'completed') {
+        pct = 100;
+      } else if (currentIndex >= 0) {
+        pct = Math.round(((currentIndex + 0.5) / stages.length) * 100);
+      }
+      if (pctFill) pctFill.style.width = pct + '%';
+      if (pctText) pctText.innerText = pct + '%';
+
+      if (banner && bannerText) {
+        banner.className = 'status-banner';
+        if (data.status === 'completed') {
+          banner.classList.add('completed');
+          const readyCount = (data.clips || []).filter(c => c.videoUrl).length;
+          bannerText.innerText = \`🎉 Complete! \${readyCount} clip\${readyCount === 1 ? '' : 's'} ready to watch & download.\`;
+          if (retryBtn) retryBtn.style.display = 'none';
+        } else if (data.status === 'failed') {
+          banner.classList.add('failed');
+          bannerText.innerText = '⚠️ Pipeline paused: ' + (data.stageError || 'Could not complete step.');
+          if (retryBtn) retryBtn.style.display = 'inline-flex';
+        } else {
+          bannerText.innerText = stageMessages[data.currentStage] || '⚡ Processing your video...';
+          if (retryBtn) retryBtn.style.display = 'none';
+        }
       }
 
       const exportBar = document.getElementById('exportBar');
@@ -1358,6 +1429,23 @@ export function startWebServer(port: number = 3000) {
                </div>\`
             : '';
 
+          let actionsHtml = '';
+          if (c.videoUrl) {
+            actionsHtml = \`
+              <button class="btn-action play" data-clip-action="play" data-url="\${safeVideoUrl}" data-dl="\${safeDownloadUrl}" data-title="\${safeTitle}">▶ Preview</button>
+              <a class="btn-action dl" href="\${safeDownloadUrl}" download style="text-decoration: none;">⬇ Download</a>
+              <button class="btn-action" style="background: rgba(255,255,255,0.06); color: var(--text);" data-clip-action="trim" data-clip-id="\${safeId}">✂️ Trim</button>
+              <button class="btn-action" style="background: rgba(99,102,241,0.14); color: #c7d2fe;" data-clip-action="kit" data-clip-id="\${safeId}">📝 Tags</button>
+            \`;
+          } else if (data.status === 'running' && (c.renderStatus === 'in_progress' || idx < 3)) {
+            actionsHtml = '<div style="font-size: 0.78rem; color: #a5b4fc; width: 100%; text-align: center; padding: 0.45rem 0; font-weight: 600;">⏳ Rendering Reel...</div>';
+          } else {
+            actionsHtml = \`
+              <button class="btn-action play" data-clip-action="render-one" data-clip-id="\${safeId}">⚡ Render &amp; Download</button>
+              <button class="btn-action" style="background: rgba(255,255,255,0.06); color: var(--text);" data-clip-action="trim" data-clip-id="\${safeId}">✂️ Trim</button>
+            \`;
+          }
+
           return \`
             <div class="clip-card">
               <div class="clip-header">
@@ -1372,15 +1460,7 @@ export function startWebServer(port: number = 3000) {
                 <span style="color: #a5b4fc; font-weight: 600;">Clip #\${idx + 1}</span>
               </div>
               <div class="clip-actions" style="flex-wrap: wrap;">
-                \${c.videoUrl
-                  ? \`
-                    <button class="btn-action play" data-clip-action="play" data-url="\${safeVideoUrl}" data-title="\${safeTitle}">▶ Watch</button>
-                    <a class="btn-action dl" href="\${safeDownloadUrl}" download style="text-decoration: none;">⬇ MP4</a>
-                    <button class="btn-action" style="background: rgba(255,255,255,0.06); color: var(--text);" data-clip-action="trim" data-clip-id="\${safeId}">✂️ Trim</button>
-                    <button class="btn-action" style="background: rgba(99,102,241,0.14); color: #c7d2fe;" data-clip-action="kit" data-clip-id="\${safeId}">📝 Publish Kit</button>
-                  \`
-                  : '<div style="font-size: 0.75rem; color: var(--text-muted); width: 100%; text-align: center; padding: 0.3rem 0;">⏳ Processing Reel...</div>'
-                }
+                \${actionsHtml}
               </div>
             </div>
           \`;
@@ -1390,7 +1470,7 @@ export function startWebServer(port: number = 3000) {
         const firstReady = data.clips.find(c => c.videoUrl);
         const player = document.getElementById('player');
         if (firstReady && player.style.display === 'none') {
-          playVideo(firstReady.videoUrl, firstReady.title);
+          playVideo(firstReady.videoUrl, firstReady.title, firstReady.downloadUrl);
         }
       } else {
         container.innerHTML =
@@ -1405,18 +1485,60 @@ export function startWebServer(port: number = 3000) {
       if (!btn) return;
       const action = btn.getAttribute('data-clip-action');
       const url = btn.getAttribute('data-url');
+      const dl = btn.getAttribute('data-dl');
       const title = btn.getAttribute('data-title');
       const clipId = btn.getAttribute('data-clip-id');
       if (action === 'play' && url) {
-        playVideo(url, title);
+        playVideo(url, title, dl);
       } else if (action === 'copy' && url) {
         copyLink(location.origin + url);
       } else if (action === 'trim' && clipId) {
         openTrimModal(clipId);
       } else if (action === 'kit' && clipId) {
         copyPublishKit(clipId);
+      } else if (action === 'render-one' && clipId) {
+        renderSingleClip(clipId, btn);
       }
     });
+
+    async function renderSingleClip(clipId, btn) {
+      if (!activeRunId) return showToast('No active run selected', true);
+      const clip = currentClipsCache.find(c => c.id === clipId);
+      if (!clip) return;
+
+      btn.disabled = true;
+      btn.innerText = '⏳ Rendering MP4...';
+      showToast('Rendering "' + (clip.title || 'clip') + '"...');
+
+      try {
+        const res = await fetch('/api/clips/' + encodeURIComponent(activeRunId) + '/' + encodeURIComponent(clipId) + '/rerender', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            layout: document.getElementById('layout').value,
+            captionTheme: document.getElementById('captionTheme').value,
+            aspectRatio: document.getElementById('aspectRatio').value,
+            speed: parseFloat(document.getElementById('speed').value),
+            normalizeAudio: document.getElementById('normalizeAudio').checked,
+            showProgressBar: document.getElementById('showProgressBar').checked,
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('🎉 Clip rendered and ready to download!');
+          await pollOnce(activeRunId);
+          if (data.videoUrl) playVideo(data.videoUrl + '?t=' + Date.now(), clip.title);
+        } else {
+          showToast(data.error || 'Could not render clip', true);
+          btn.disabled = false;
+          btn.innerText = '⚡ Render & Download';
+        }
+      } catch (err) {
+        showToast('Render error: ' + err, true);
+        btn.disabled = false;
+        btn.innerText = '⚡ Render & Download';
+      }
+    }
 
     function copyPublishKit(clipId) {
       const clip = currentClipsCache.find(c => c.id === clipId);
@@ -1496,7 +1618,7 @@ export function startWebServer(port: number = 3000) {
       }
     }
 
-    function playVideo(url, title) {
+    function playVideo(url, title, downloadUrl) {
       const player = document.getElementById('player');
       const placeholder = document.getElementById('playerPlaceholder');
       const src = document.getElementById('playerSrc');
@@ -1508,7 +1630,7 @@ export function startWebServer(port: number = 3000) {
       player.style.display = 'block';
       placeholder.style.display = 'none';
       actions.style.display = 'block';
-      download.href = url + (url.includes('?') ? '&download=1' : '?download=1');
+      download.href = downloadUrl || (url + (url.includes('?') ? '&download=1' : '?download=1'));
       titleEl.innerText = title || 'Vertical Reel Preview';
 
       player.load();
@@ -1525,16 +1647,6 @@ export function startWebServer(port: number = 3000) {
     function copyLink(url) {
       navigator.clipboard.writeText(url);
       showToast('Video link copied to clipboard!');
-    }
-
-    function copyLogs() {
-      const text = document.getElementById('logs').innerText;
-      navigator.clipboard.writeText(text);
-      showToast('Logs copied to clipboard!');
-    }
-
-    function clearLogs() {
-      document.getElementById('logs').innerText = 'Logs cleared.';
     }
 
     function showToast(msg, isError) {
@@ -1580,7 +1692,7 @@ export function startWebServer(port: number = 3000) {
     // Init
     handleUrlChange();
     checkHealth();
-    loadPastRuns();
+    loadPastRuns(true);
   </script>
 </body>
 </html>`;
@@ -1675,19 +1787,31 @@ export function startWebServer(port: number = 3000) {
         const run = checkpoint.getRunInfo(runId);
         if (!run) return Response.json({ error: "Run not found" }, { status: 404 });
 
-        // Retrieve clips and attach video streaming links
+        // Retrieve clips and attach video streaming links & progress state
         const clipsPath = join(config.paths.data, "runs", runId, "clips.json");
+        const clipProgressList = checkpoint.getAllClipProgress(runId);
+        const progressMap = new Map(clipProgressList.map((cp) => [cp.id, cp]));
         let clips: any[] = [];
         if (await fileExists(clipsPath)) {
           try {
             clips = await Bun.file(clipsPath).json();
             const outputDir = join(config.paths.output, run.videoId);
             const reelFiles = listFiles(outputDir, ".mp4");
-            for (const c of clips) {
+            for (let idx = 0; idx < clips.length; idx++) {
+              const c = clips[idx];
+              const cp = progressMap.get(c.id);
+              c.renderStatus = cp?.status || "pending";
               const matchingReel = reelFiles.find((f: string) => f.includes(c.id));
               if (matchingReel) {
+                const slug = (c.title || `clip-${idx + 1}`)
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-|-$/g, "")
+                  .slice(0, 48);
+                const cleanFileName = `clip-${idx + 1}-${slug || c.id.slice(0, 6)}.mp4`;
                 c.videoUrl = `/api/video/${run.videoId}/${c.id}_reel.mp4`;
-                c.downloadUrl = `/api/video/${run.videoId}/${c.id}_reel.mp4?download=1`;
+                c.downloadUrl = `/api/video/${run.videoId}/${c.id}_reel.mp4?download=1&name=${encodeURIComponent(cleanFileName)}`;
+                c.renderStatus = "completed";
               }
             }
           } catch {
@@ -1696,20 +1820,20 @@ export function startWebServer(port: number = 3000) {
         }
 
         const stages = checkpoint.getAllStageResults(runId);
+        const failedStage = stages.find((s) => s.status === "failed");
         const dlStage = stages.find((s) => s.stage === PipelineStage.DOWNLOAD);
         const dlMeta = dlStage?.data as VideoMetadata | undefined;
         const srtPath = join(config.paths.data, "runs", runId, "transcripts", "transcript.srt");
         const hasSrt = await fileExists(srtPath);
-        const logs = runLogsMap.get(runId) || globalRecentLogs;
 
         return Response.json({
           ...run,
           duration: dlMeta?.duration || 0,
           heatmap: dlMeta?.heatmap || [],
           hasSrt,
+          stageError: failedStage?.error || null,
           stages,
           clips,
-          logs: logs.length ? logs : [`Stage: ${run.currentStage}`, `Status: ${run.status}`],
         });
       }
 
@@ -1813,7 +1937,6 @@ export function startWebServer(port: number = 3000) {
           });
 
           const orch = new PipelineOrchestrator(rerenderConfig, checkpoint);
-          activeRunId = runId;
           await orch.rerenderClip(runId, clipId, {
             startTime: body.startTime,
             endTime: body.endTime,
@@ -1861,7 +1984,8 @@ export function startWebServer(port: number = 3000) {
           const file = Bun.file(filePath);
           const totalSize = file.size;
           const isDownload = url.searchParams.get("download") === "1";
-          const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const requestedName = url.searchParams.get("name");
+          const safeName = (requestedName || filename).replace(/[^a-zA-Z0-9._-]/g, "_");
           const baseHeaders: Record<string, string> = {
             "Content-Type": "video/mp4",
             "Accept-Ranges": "bytes",
@@ -1965,14 +2089,6 @@ export function startWebServer(port: number = 3000) {
           const videoId = activeOrchestrator.extractVideoId(cleanUrl);
           const initialRun = checkpoint.createRun(cleanUrl, videoId, "");
           const runId = initialRun.id;
-          activeRunId = runId;
-
-          // Initialize log buffer for this run
-          runLogsMap.set(runId, [
-            `[${new Date().toLocaleTimeString()}] Pipeline initialized for: ${cleanUrl}`,
-            `[${new Date().toLocaleTimeString()}] Layout: ${activeConfig.layout} | Aspect: ${activeConfig.aspectRatio} | Theme: ${activeConfig.captionTheme} | Speed: ${activeConfig.clipSpeed}x`,
-            `[${new Date().toLocaleTimeString()}] AI Engine: ${geminiApiKey ? "Gemini AI" : "Built-in Smart Heuristic"}${activeConfig.topicPrompt ? ` | Topic: "${activeConfig.topicPrompt}"` : ""}`,
-          ]);
 
           // Run asynchronously in background with exact runId
           (async () => {
@@ -1998,16 +2114,6 @@ export function startWebServer(port: number = 3000) {
 
         checkpoint.markRunRunning(runId);
         activeOrchestrator = new PipelineOrchestrator(config, checkpoint);
-        activeRunId = runId;
-        if (!runLogsMap.has(runId)) {
-          runLogsMap.set(runId, [
-            `[${new Date().toLocaleTimeString()}] Resuming pipeline run ${runId.slice(0, 8)}...`,
-          ]);
-        } else {
-          runLogsMap
-            .get(runId)!
-            .push(`[${new Date().toLocaleTimeString()}] Resuming pipeline run...`);
-        }
 
         (async () => {
           try {

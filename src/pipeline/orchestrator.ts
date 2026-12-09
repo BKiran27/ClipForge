@@ -75,7 +75,7 @@ export class PipelineOrchestrator {
         clips = clips.slice(0, this.config.maxClips);
         log.info(`Limiting to ${clips.length} clips (maxClips=${this.config.maxClips})`);
       }
-      await this.processClips(run.id, clips, metadata, dir);
+      await this.processClips(run.id, clips, metadata, dir, transcript);
       this.checkpoint.markRunComplete(run.id);
       log.info(`Pipeline completed: ${run.id}`);
     } catch (err) {
@@ -132,7 +132,7 @@ export class PipelineOrchestrator {
         log.info("All clips already processed");
       } else {
         log.info(`Resuming ${remainingClips.length}/${clips.length} clips`);
-        await this.processClips(runId, remainingClips, metadata, dir);
+        await this.processClips(runId, remainingClips, metadata, dir, transcript);
       }
 
       this.checkpoint.markRunComplete(runId);
@@ -280,6 +280,9 @@ export class PipelineOrchestrator {
       await ensureGameplayAssets(this.config.paths.subwaySurfers);
     }
 
+    const txResult = this.checkpoint.getStageResult<Transcript>(runId, PipelineStage.TRANSCRIBE);
+    const transcript = txResult?.data;
+
     log.info(`Re-rendering clip "${clips[clipIdx].title}" (${startTime}s - ${endTime}s)...`);
     const result = await this.processOneClip(
       runId,
@@ -288,6 +291,7 @@ export class PipelineOrchestrator {
       metadata,
       dir,
       outputDir,
+      transcript,
     );
     log.info(`Re-rendered clip completed: ${result.finalReelPath}`);
     return result;
@@ -298,6 +302,7 @@ export class PipelineOrchestrator {
     clips: ClipCandidate[],
     metadata: VideoMetadata,
     dir: string,
+    transcript?: Transcript,
   ): Promise<void> {
     const semaphore = new Semaphore(this.config.maxParallelClips);
     const outputDir = join(this.config.paths.output, metadata.videoId);
@@ -320,7 +325,7 @@ export class PipelineOrchestrator {
         await semaphore.acquire();
         try {
           log.info(`[${index + 1}/${clips.length}] Processing: "${clip.title}"`);
-          await this.processOneClip(runId, clip, index, metadata, dir, outputDir);
+          await this.processOneClip(runId, clip, index, metadata, dir, outputDir, transcript);
           log.info(`[${index + 1}/${clips.length}] Completed: "${clip.title}"`);
         } finally {
           semaphore.release();
@@ -353,6 +358,7 @@ export class PipelineOrchestrator {
     metadata: VideoMetadata,
     dir: string,
     outputDir: string,
+    transcript?: Transcript,
   ): Promise<ClipArtifacts> {
     const artifacts: Partial<ClipArtifacts> = { clipId: clip.id };
     const progress = this.checkpoint.getClipProgress(runId, clip.id);
@@ -437,12 +443,21 @@ export class PipelineOrchestrator {
       );
 
       const overlayPath = join(dir, "captions", `${clip.id}_captions.webm`);
+      const clipSegments = transcript?.segments
+        .filter((s) => s.end > clip.startTime && s.start < clip.endTime)
+        .map((s) => ({
+          ...s,
+          start: Math.max(0, s.start - clip.startTime),
+          end: Math.max(0.1, s.end - clip.startTime),
+        }));
+
       try {
         artifacts.captionOverlayPath = await this.captionGenerator.generate(
           artifacts.silenceRemovedPath,
           overlayPath,
           this.config,
           clip.hookLine || clip.title,
+          clipSegments,
         );
 
         this.checkpoint.updateClipProgress(

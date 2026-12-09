@@ -8,6 +8,7 @@ import { basename, dirname, resolve, join } from "path";
 import { existsSync, rmSync } from "fs";
 import { resolveOutputDimensions, type Config } from "../config";
 import type { CaptionWord, CaptionGroup, CaptionOverlayProps } from "../remotion/types";
+import type { TranscriptSegment } from "../pipeline/types";
 
 const log = createLogger("captions");
 const FPS = 30;
@@ -46,6 +47,7 @@ export class CaptionGenerator {
     outputPath: string,
     config: Config,
     hookTitle?: string,
+    fallbackSegments?: TranscriptSegment[],
   ): Promise<string> {
     const serveUrl = await this.ensureBundle();
     const clipDuration = await getVideoDuration(desilencedClipPath);
@@ -60,6 +62,7 @@ export class CaptionGenerator {
       workDir,
       clipDuration,
       basename(outputPath, ".webm"),
+      fallbackSegments,
     );
     log.info(`Extracted ${whisperWords.length} words for captions`);
 
@@ -127,6 +130,7 @@ export class CaptionGenerator {
     workDir: string,
     duration: number,
     clipPrefix: string = "caption",
+    fallbackSegments?: TranscriptSegment[],
   ): Promise<WhisperWord[]> {
     const probe = await runFfprobe(videoPath);
     if (!probe.audioCodec) {
@@ -223,7 +227,26 @@ print(json.dumps(words))
         }
       }
 
-      // Fallback: estimate word timestamps cleanly across start
+      // Fallback 1: Interpolate words from pipeline transcript segments if available
+      if (fallbackSegments && fallbackSegments.length > 0) {
+        log.info("Using aligned transcript segments for caption timing");
+        const words: WhisperWord[] = [];
+        for (const seg of fallbackSegments) {
+          const parts = seg.text.trim().split(/\s+/).filter(Boolean);
+          if (parts.length === 0) continue;
+          const step = Math.max(0.12, (seg.end - seg.start) / parts.length);
+          parts.forEach((word, i) => {
+            words.push({
+              word,
+              start: Math.max(0, Math.round((seg.start + i * step) * 100) / 100),
+              end: Math.min(duration, Math.round((seg.start + (i + 1) * step) * 100) / 100),
+            });
+          });
+        }
+        if (words.length > 0) return words;
+      }
+
+      // Fallback 2: Minimal viral cue if neither Whisper nor transcript is available
       log.warn("Falling back to speech estimation for captions");
       return [
         { word: "VIRAL", start: 0.2, end: 1.0 },
