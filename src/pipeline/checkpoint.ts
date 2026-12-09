@@ -217,6 +217,13 @@ export class CheckpointManager {
     return rows.map((r) => r.id);
   }
 
+  markRunRunning(runId: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare("UPDATE pipeline_runs SET status = 'running', updated_at = ? WHERE id = ?")
+      .run(now, runId);
+  }
+
   markRunComplete(runId: string): void {
     const now = new Date().toISOString();
     this.db

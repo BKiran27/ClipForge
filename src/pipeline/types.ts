@@ -37,12 +37,21 @@ export interface StageResult<T = unknown> {
   error: string | null;
 }
 
+export interface HeatmapPoint {
+  startTime: number;
+  endTime: number;
+  value: number;
+}
+
 export interface VideoMetadata {
   videoId: string;
   title: string;
   duration: number;
   uploadDate: string;
   filePath: string;
+  thumbnail?: string;
+  channel?: string;
+  heatmap?: HeatmapPoint[];
 }
 
 export interface TranscriptSegment {
@@ -53,11 +62,25 @@ export interface TranscriptSegment {
 }
 
 export interface Transcript {
-  source: "whisper" | "youtube" | "deepgram";
+  source: "whisper" | "youtube" | "deepgram" | "ambient";
   language: string;
   segments: TranscriptSegment[];
   fullText: string;
   srtPath: string | null;
+}
+
+export interface ViralityBreakdown {
+  hook: number;
+  flow: number;
+  engagement: number;
+  payoff: number;
+  retentionBoost: number;
+}
+
+export interface PublishKit {
+  title: string;
+  description: string;
+  hashtags: string[];
 }
 
 export interface ClipCandidate {
@@ -70,6 +93,8 @@ export interface ClipCandidate {
   reasoning: string;
   viralScore: number;
   tags: string[];
+  viralityBreakdown?: ViralityBreakdown;
+  publishKit?: PublishKit;
 }
 
 export interface ClipArtifacts {

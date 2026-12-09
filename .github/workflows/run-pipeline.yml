@@ -9,14 +9,40 @@ on:
         type: string
         default: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
       layout:
-        description: 'Layout style for vertical composition'
+        description: 'Layout style for composition'
         required: false
         type: choice
         default: 'blur-background'
         options:
           - blur-background
           - split-screen
+          - podcast-split
           - center-crop
+          - auto
+      aspect_ratio:
+        description: 'Output aspect ratio'
+        required: false
+        type: choice
+        default: '9:16'
+        options:
+          - '9:16'
+          - '1:1'
+          - '16:9'
+      caption_theme:
+        description: 'Kinetic caption style'
+        required: false
+        type: choice
+        default: 'hormozi'
+        options:
+          - hormozi
+          - mrbeast
+          - neon
+          - minimal
+      topic_prompt:
+        description: 'Optional topic / focus filter'
+        required: false
+        type: string
+        default: ''
       max_clips:
         description: 'Maximum clips to extract (0 = all)'
         required: false
@@ -42,10 +68,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install System Dependencies (FFmpeg)
+      - name: Install System Dependencies (FFmpeg & Headless Browser Libs)
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 || true
+          sudo apt-get install -y libasound2t64 || sudo apt-get install -y libasound2 || true
 
       - name: Install Python Tools
         run: |
@@ -64,6 +91,9 @@ jobs:
         run: |
           bun run src/index.ts pipeline "${{ inputs.youtube_url }}" \
             --layout "${{ inputs.layout }}" \
+            --aspect "${{ inputs.aspect_ratio }}" \
+            --theme "${{ inputs.caption_theme }}" \
+            --topic "${{ inputs.topic_prompt }}" \
             --max-clips "${{ inputs.max_clips }}"
 
       - name: Upload Extracted Clips as Artifacts

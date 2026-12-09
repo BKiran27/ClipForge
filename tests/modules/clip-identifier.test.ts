@@ -106,4 +106,59 @@ describe("ClipIdentifier", () => {
     expect(clips[0].startTime).toBe(0);
     expect(clips[0].endTime).toBe(42);
   });
+
+  test("prioritizes topic prompt matches and enriches breakdown & publish kit", async () => {
+    const transcript: Transcript = {
+      source: "youtube",
+      language: "en",
+      srtPath: "/tmp/fake.srt",
+      fullText: "",
+      segments: [
+        { text: "Today we talk about weather.", start: 0, end: 15, duration: 15 },
+        { text: "Nothing crazy happens here.", start: 15, end: 30, duration: 15 },
+        {
+          text: "Wait, here is the secret pricing mistake.",
+          start: 35,
+          end: 45,
+          duration: 10,
+        },
+        {
+          text: "Everyone loses money on pricing tiers until they apply this hack!",
+          start: 45,
+          end: 65,
+          duration: 20,
+        },
+      ],
+    };
+
+    const clips = await identifier.identify(transcript, mockMetadata, "pricing mistake");
+    expect(clips.length).toBeGreaterThan(0);
+    expect(clips[0].viralityBreakdown).toBeDefined();
+    expect(clips[0].publishKit).toBeDefined();
+    expect(clips[0].publishKit?.hashtags.length).toBeGreaterThan(0);
+    expect(clips[0].reasoning.toLowerCase()).toContain("pricing");
+  });
+
+  test("uses YouTube heatmap replay peaks when transcript is absent", async () => {
+    const heatMeta: VideoMetadata = {
+      ...mockMetadata,
+      heatmap: [
+        { startTime: 20, endTime: 30, value: 0.2 },
+        { startTime: 120, endTime: 140, value: 0.98 },
+      ],
+    };
+    const emptyTranscript: Transcript = {
+      source: "ambient",
+      language: "en",
+      srtPath: null,
+      fullText: "",
+      segments: [],
+    };
+
+    const clips = await identifier.identify(emptyTranscript, heatMeta);
+    expect(clips.length).toBeGreaterThan(0);
+    expect(clips[0].startTime).toBeLessThanOrEqual(120);
+    expect(clips[0].endTime).toBeGreaterThanOrEqual(120);
+    expect(clips[0].viralityBreakdown?.retentionBoost).toBeGreaterThanOrEqual(0.9);
+  });
 });

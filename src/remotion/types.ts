@@ -20,5 +20,6 @@ export interface CaptionOverlayProps {
   durationInFrames: number;
   theme?: CaptionTheme;
   hookTitle?: string;
+  showProgressBar?: boolean;
   [key: string]: unknown;
 }

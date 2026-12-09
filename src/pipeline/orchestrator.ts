@@ -1,5 +1,6 @@
 import { createLogger } from "../utils/logger";
 import { runDir, ensureDir } from "../utils/fs";
+import { ensureGameplayAssets } from "../utils/assets";
 import { CheckpointManager } from "./checkpoint";
 import { PipelineStage, StageStatus } from "./types";
 import type { Config } from "../config";
@@ -10,6 +11,7 @@ import { ClipIdentifier } from "../modules/clip-identifier";
 import { VideoProcessor } from "../modules/video-processor";
 import { CaptionGenerator } from "../modules/caption-generator";
 import { join } from "path";
+import { existsSync, rmSync } from "fs";
 
 const log = createLogger("orchestrator");
 
@@ -196,7 +198,11 @@ export class PipelineOrchestrator {
   ): Promise<ClipCandidate[]> {
     this.checkpoint.startStage(runId, PipelineStage.IDENTIFY_CLIPS);
     try {
-      const clips = await this.clipIdentifier.identify(transcript, metadata);
+      const clips = await this.clipIdentifier.identify(
+        transcript,
+        metadata,
+        this.config.topicPrompt,
+      );
       const clipsPath = join(dir, "clips.json");
       await Bun.write(clipsPath, JSON.stringify(clips, null, 2));
       this.checkpoint.completeStage(runId, PipelineStage.IDENTIFY_CLIPS, [clipsPath], clips);
@@ -206,6 +212,85 @@ export class PipelineOrchestrator {
       this.checkpoint.failStage(runId, PipelineStage.IDENTIFY_CLIPS, String(err));
       throw err;
     }
+  }
+
+  public async rerenderClip(
+    runId: string,
+    clipId: string,
+    updates: { startTime?: number; endTime?: number; title?: string; hookLine?: string },
+  ): Promise<ClipArtifacts> {
+    const run = this.checkpoint.getRunInfo(runId);
+    if (!run) throw new Error(`Run not found: ${runId}`);
+
+    const dlResult = this.checkpoint.getStageResult<VideoMetadata>(runId, PipelineStage.DOWNLOAD);
+    if (!dlResult || dlResult.status !== StageStatus.COMPLETED) {
+      throw new Error("Source video download not available for this run");
+    }
+    const metadata = dlResult.data;
+    const dir = runDir(this.config.paths.data, runId);
+    const clipsPath = join(dir, "clips.json");
+    const clips: ClipCandidate[] = await Bun.file(clipsPath).json();
+    const clipIdx = clips.findIndex((c) => c.id === clipId);
+    if (clipIdx === -1) throw new Error(`Clip not found: ${clipId}`);
+
+    const target = clips[clipIdx];
+    const startTime =
+      typeof updates.startTime === "number" && updates.startTime >= 0
+        ? updates.startTime
+        : target.startTime;
+    const endTime =
+      typeof updates.endTime === "number" && updates.endTime > startTime
+        ? updates.endTime
+        : target.endTime;
+
+    clips[clipIdx] = {
+      ...target,
+      startTime,
+      endTime,
+      duration: Math.round((endTime - startTime) * 10) / 10,
+      title: updates.title?.trim() || target.title,
+      hookLine: updates.hookLine?.trim() || target.hookLine,
+    };
+
+    await Bun.write(clipsPath, JSON.stringify(clips, null, 2));
+
+    const outputDir = join(this.config.paths.output, metadata.videoId);
+    ensureDir(outputDir);
+
+    // Clear cached files for this clip so FFmpeg & Remotion re-render with new trim/style
+    const toRemove = [
+      join(dir, "clips", `${clipId}_raw.mp4`),
+      join(dir, "desilenced", `${clipId}_clean.mp4`),
+      join(dir, "captions", `${clipId}_captions.webm`),
+      join(outputDir, `${clipId}_reel.mp4`),
+    ];
+    for (const p of toRemove) {
+      if (existsSync(p)) rmSync(p, { force: true });
+    }
+    this.checkpoint.updateClipProgress(
+      runId,
+      clipId,
+      clipIdx,
+      PipelineStage.EXTRACT_CLIPS,
+      "pending",
+      {},
+    );
+
+    if (this.config.layout === "split-screen") {
+      await ensureGameplayAssets(this.config.paths.subwaySurfers);
+    }
+
+    log.info(`Re-rendering clip "${clips[clipIdx].title}" (${startTime}s - ${endTime}s)...`);
+    const result = await this.processOneClip(
+      runId,
+      clips[clipIdx],
+      clipIdx,
+      metadata,
+      dir,
+      outputDir,
+    );
+    log.info(`Re-rendered clip completed: ${result.finalReelPath}`);
+    return result;
   }
 
   private async processClips(
@@ -218,7 +303,15 @@ export class PipelineOrchestrator {
     const outputDir = join(this.config.paths.output, metadata.videoId);
     ensureDir(outputDir);
 
-    await this.captionGenerator.warmup();
+    if (this.config.layout === "split-screen") {
+      await ensureGameplayAssets(this.config.paths.subwaySurfers);
+    }
+
+    try {
+      await this.captionGenerator.warmup();
+    } catch (err) {
+      log.warn(`Caption engine warmup failed (${err}). Will attempt fallback rendering.`);
+    }
 
     log.info(`Processing ${clips.length} clips (parallel: ${this.config.maxParallelClips})`);
 
@@ -245,6 +338,12 @@ export class PipelineOrchestrator {
 
     const succeeded = results.filter((r) => r.status === "fulfilled").length;
     log.info(`${succeeded}/${clips.length} clips processed successfully`);
+
+    if (clips.length > 0 && succeeded === 0) {
+      const firstErr =
+        failed[0]?.status === "rejected" ? String(failed[0].reason) : "Unknown error";
+      throw new Error(`All ${clips.length} clips failed to process: ${firstErr}`);
+    }
   }
 
   private async processOneClip(
@@ -418,8 +517,8 @@ export class PipelineOrchestrator {
     return artifacts as ClipArtifacts;
   }
 
-  private extractVideoId(url: string): string {
-    const match = url.match(/(?:v=|\/shorts\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  public extractVideoId(url: string): string {
+    const match = url.match(/(?:v=|\/shorts\/|\/live\/|\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
     return match?.[1] ?? url.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 32);
   }
 }

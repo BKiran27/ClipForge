@@ -1,12 +1,13 @@
 import { createLogger } from "../utils/logger";
 import {
   runFfmpeg,
+  runFfprobe,
   detectSilence,
   secondsToFfmpegTimestamp,
   getVideoDuration,
 } from "../utils/ffmpeg";
 import { listFiles, randomItem, fileExists, ensureDir } from "../utils/fs";
-import type { Config } from "../config";
+import { resolveOutputDimensions, type Config } from "../config";
 import type { ClipCandidate } from "../pipeline/types";
 import { join, dirname } from "path";
 
@@ -185,22 +186,48 @@ export class VideoProcessor {
       }
     }
 
-    if (layout === "center-crop") {
-      return this.composeCenterCropReel(
+    if (layout === "podcast-split") {
+      return this.composeSingleVideoReel(
         clipPath,
         actualConfig,
         actualOutputPath,
+        "podcast",
+        actualCaptionOverlayPath,
+      );
+    }
+
+    if (layout === "center-crop") {
+      return this.composeSingleVideoReel(
+        clipPath,
+        actualConfig,
+        actualOutputPath,
+        "crop",
         actualCaptionOverlayPath,
       );
     }
 
     // Default high-end viral format: Blur Background Studio Layout
-    return this.composeBlurBackgroundReel(
+    return this.composeSingleVideoReel(
       clipPath,
       actualConfig,
       actualOutputPath,
+      "blur",
       actualCaptionOverlayPath,
     );
+  }
+
+  private buildAudioFilter(
+    inputStream: string,
+    speed: number,
+    effectiveDuration: number,
+    hasAudio: boolean,
+    normalizeAudio: boolean,
+  ): string {
+    if (!hasAudio) {
+      return `aevalsrc=0:d=${Math.max(1, effectiveDuration)}[afast]`;
+    }
+    const norm = normalizeAudio ? ",loudnorm=I=-16:TP=-1.5:LRA=11" : "";
+    return `[${inputStream}:a]atempo=${speed}${norm}[afast]`;
   }
 
   private async composeSplitScreenReel(
@@ -212,104 +239,108 @@ export class VideoProcessor {
   ): Promise<string> {
     const surferPath = randomItem(surferFiles);
     const surferDuration = await getVideoDuration(surferPath);
-    const clipDuration = await getVideoDuration(clipPath);
+    const probe = await runFfprobe(clipPath);
+    const clipDuration = probe.duration || (await getVideoDuration(clipPath));
+    const hasAudio = Boolean(probe.audioCodec);
 
     const speed = config.clipSpeed || 1.2;
     const effectiveClipDuration = clipDuration / speed;
+    const needsLoop = surferDuration < effectiveClipDuration;
     const maxOffset = Math.max(0, surferDuration - effectiveClipDuration);
     const surferOffset = Math.random() * maxOffset;
 
-    log.info(`Composing split-screen reel (${speed}x speed)...`);
+    const { width: w, height: h } = resolveOutputDimensions(config);
+    const halfHeight = Math.floor(h / 2);
+    const hasCaptions = Boolean(captionOverlayPath && (await fileExists(captionOverlayPath)));
 
-    const halfHeight = Math.floor(config.outputHeight / 2);
-    const w = config.outputWidth;
-    const h = config.outputHeight;
-    const hasCaptions = captionOverlayPath && (await fileExists(captionOverlayPath));
+    log.info(`Composing split-screen reel (${w}x${h}, ${speed}x speed)...`);
+
+    const audioFilter = this.buildAudioFilter(
+      "1",
+      speed,
+      effectiveClipDuration,
+      hasAudio,
+      config.normalizeAudio ?? true,
+    );
 
     let filterComplex =
       `[0:v]fps=30,scale=${w}:${halfHeight}:force_original_aspect_ratio=increase,crop=${w}:${halfHeight}[top];` +
       `[1:v]fps=30,setpts=PTS/${speed},scale=${w}:${halfHeight}:force_original_aspect_ratio=increase,crop=${w}:${halfHeight}[bottom];` +
-      `[1:a]atempo=${speed}[afast];` +
+      `${audioFilter};` +
       `[top][bottom]vstack=inputs=2[bg]`;
 
     if (hasCaptions) {
       filterComplex +=
-        `;[2:v]fps=30,scale=${w}:${h},colorkey=0x00FF00:0.3:0.1[captions];` +
+        `;[2:v]fps=30,scale=${w}:${h},format=yuva420p[captions];` +
         `[bg][captions]overlay=0:0:format=auto[out]`;
     } else {
       filterComplex += `;[bg]copy[out]`;
     }
 
-    const inputs = [
-      "-ss",
-      secondsToFfmpegTimestamp(surferOffset),
-      "-i",
-      surferPath,
-      "-i",
-      clipPath,
-    ];
+    const inputs: string[] = [];
+    if (needsLoop) {
+      inputs.push("-stream_loop", "-1");
+    } else {
+      inputs.push("-ss", secondsToFfmpegTimestamp(surferOffset));
+    }
+    inputs.push("-i", surferPath, "-i", clipPath);
 
     if (hasCaptions) {
-      inputs.push("-i", captionOverlayPath!);
+      inputs.push("-c:v", "libvpx-vp9", "-i", captionOverlayPath!);
     }
 
-    await runFfmpeg([
-      ...inputs,
-      "-filter_complex",
-      filterComplex,
-      "-map",
-      "[out]",
-      "-map",
-      "[afast]",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "medium",
-      "-crf",
-      "18",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "192k",
-      "-r",
-      "30",
-      "-shortest",
-      "-y",
-      outputPath,
-    ]);
-
+    await this.encodeReel(inputs, filterComplex, outputPath, true);
     log.info(`Split-screen reel composed: ${outputPath}`);
     return outputPath;
   }
 
-  private async composeBlurBackgroundReel(
+  private async composeSingleVideoReel(
     clipPath: string,
     config: Config,
     outputPath: string,
+    mode: "blur" | "crop" | "podcast",
     captionOverlayPath?: string | null,
   ): Promise<string> {
-    const w = config.outputWidth;
-    const h = config.outputHeight;
+    const { width: w, height: h } = resolveOutputDimensions(config);
     const speed = config.clipSpeed || 1.2;
-    const hasCaptions = captionOverlayPath && (await fileExists(captionOverlayPath));
+    const hasCaptions = Boolean(captionOverlayPath && (await fileExists(captionOverlayPath)));
     const probe = await runFfprobe(clipPath);
     const hasAudio = Boolean(probe.audioCodec);
+    const effectiveDuration = (probe.duration || 10) / speed;
 
-    log.info(`Composing blur-background reel (${w}x${h}, ${speed}x speed)...`);
+    const label =
+      mode === "blur" ? "blur-background" : mode === "podcast" ? "podcast-split" : "center-crop";
+    log.info(`Composing ${label} reel (${w}x${h}, ${speed}x speed)...`);
 
-    const audioFilter = hasAudio
-      ? `[0:a]atempo=${speed}[afast]`
-      : `aevalsrc=0:d=${Math.max(1, probe.duration / speed)}[afast]`;
+    const audioFilter = this.buildAudioFilter(
+      "0",
+      speed,
+      effectiveDuration,
+      hasAudio,
+      config.normalizeAudio ?? true,
+    );
 
-    let filterComplex =
-      `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:5[bg];` +
-      `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:-2:force_original_aspect_ratio=decrease[fg];` +
-      `[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
-      audioFilter;
+    const halfH = Math.floor(h / 2);
+    let videoGraph = "";
+    if (mode === "blur") {
+      videoGraph =
+        `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:5[bg];` +
+        `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:-2:force_original_aspect_ratio=decrease[fg];` +
+        `[bg][fg]overlay=(W-w)/2:(H-h)/2[base];`;
+    } else if (mode === "podcast") {
+      videoGraph =
+        `[0:v]fps=30,setpts=PTS/${speed},crop=iw/2:ih:0:0,scale=${w}:${halfH}:force_original_aspect_ratio=increase,crop=${w}:${halfH}[leftcam];` +
+        `[0:v]fps=30,setpts=PTS/${speed},crop=iw/2:ih:iw/2:0,scale=${w}:${halfH}:force_original_aspect_ratio=increase,crop=${w}:${halfH}[rightcam];` +
+        `[leftcam][rightcam]vstack=inputs=2[base];`;
+    } else {
+      videoGraph = `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}[base];`;
+    }
+
+    let filterComplex = `${videoGraph}${audioFilter}`;
 
     if (hasCaptions) {
       filterComplex +=
-        `;[1:v]fps=30,scale=${w}:${h},colorkey=0x00FF00:0.3:0.1[captions];` +
+        `;[1:v]fps=30,scale=${w}:${h},format=yuva420p[captions];` +
         `[base][captions]overlay=0:0:format=auto[out]`;
     } else {
       filterComplex += `;[base]copy[out]`;
@@ -317,74 +348,21 @@ export class VideoProcessor {
 
     const inputs = ["-i", clipPath];
     if (hasCaptions) {
-      inputs.push("-i", captionOverlayPath!);
+      inputs.push("-c:v", "libvpx-vp9", "-i", captionOverlayPath!);
     }
 
-    await runFfmpeg([
-      ...inputs,
-      "-filter_complex",
-      filterComplex,
-      "-map",
-      "[out]",
-      "-map",
-      "[afast]",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "medium",
-      "-crf",
-      "18",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "192k",
-      "-r",
-      "30",
-      "-y",
-      outputPath,
-    ]);
-
-    log.info(`Blur-background reel composed: ${outputPath}`);
+    await this.encodeReel(inputs, filterComplex, outputPath, hasCaptions);
+    log.info(`${label} reel composed: ${outputPath}`);
     return outputPath;
   }
 
-  private async composeCenterCropReel(
-    clipPath: string,
-    config: Config,
+  private async encodeReel(
+    inputs: string[],
+    filterComplex: string,
     outputPath: string,
-    captionOverlayPath?: string | null,
-  ): Promise<string> {
-    const w = config.outputWidth;
-    const h = config.outputHeight;
-    const speed = config.clipSpeed || 1.2;
-    const hasCaptions = captionOverlayPath && (await fileExists(captionOverlayPath));
-    const probe = await runFfprobe(clipPath);
-    const hasAudio = Boolean(probe.audioCodec);
-
-    log.info(`Composing center-crop reel (${w}x${h}, ${speed}x speed)...`);
-
-    const audioFilter = hasAudio
-      ? `[0:a]atempo=${speed}[afast]`
-      : `aevalsrc=0:d=${Math.max(1, probe.duration / speed)}[afast]`;
-
-    let filterComplex =
-      `[0:v]fps=30,setpts=PTS/${speed},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}[base];` +
-      audioFilter;
-
-    if (hasCaptions) {
-      filterComplex +=
-        `;[1:v]fps=30,scale=${w}:${h},colorkey=0x00FF00:0.3:0.1[captions];` +
-        `[base][captions]overlay=0:0:format=auto[out]`;
-    } else {
-      filterComplex += `;[base]copy[out]`;
-    }
-
-    const inputs = ["-i", clipPath];
-    if (hasCaptions) {
-      inputs.push("-i", captionOverlayPath!);
-    }
-
-    await runFfmpeg([
+    useShortest: boolean,
+  ): Promise<void> {
+    const args = [
       ...inputs,
       "-filter_complex",
       filterComplex,
@@ -394,6 +372,8 @@ export class VideoProcessor {
       "[afast]",
       "-c:v",
       "libx264",
+      "-pix_fmt",
+      "yuv420p",
       "-preset",
       "medium",
       "-crf",
@@ -404,11 +384,14 @@ export class VideoProcessor {
       "192k",
       "-r",
       "30",
-      "-y",
-      outputPath,
-    ]);
-
-    return outputPath;
+      "-movflags",
+      "+faststart",
+    ];
+    if (useShortest) {
+      args.push("-shortest");
+    }
+    args.push("-y", outputPath);
+    await runFfmpeg(args);
   }
 
   private invertRanges(

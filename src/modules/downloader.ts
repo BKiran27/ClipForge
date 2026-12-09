@@ -1,8 +1,8 @@
 import { createLogger } from "../utils/logger";
 import { ensureDir } from "../utils/fs";
-import { getYtDlpCommand } from "../utils/exec";
-import { join } from "path";
-import type { VideoMetadata } from "../pipeline/types";
+import { getFfmpegBin, getYtDlpCommand } from "../utils/exec";
+import { join, dirname } from "path";
+import type { HeatmapPoint, VideoMetadata } from "../pipeline/types";
 
 const log = createLogger("downloader");
 
@@ -64,18 +64,51 @@ export class Downloader {
     const title = (meta.title as string) || "untitled";
     const duration = (meta.duration as number) || 0;
     const uploadDate = (meta.upload_date as string) || "";
+    const thumbnail = (meta.thumbnail as string) || undefined;
+    const channel = (meta.uploader as string) || (meta.channel as string) || undefined;
+    const heatmap: HeatmapPoint[] | undefined = Array.isArray(meta.heatmap)
+      ? meta.heatmap
+          .filter(
+            (p: any) =>
+              typeof p?.start_time === "number" &&
+              typeof p?.end_time === "number" &&
+              typeof p?.value === "number",
+          )
+          .map((p: any) => ({
+            startTime: p.start_time,
+            endTime: p.end_time,
+            value: p.value,
+          }))
+      : undefined;
+
+    if (heatmap && heatmap.length > 0) {
+      log.info(`Captured ${heatmap.length} YouTube retention heatmap buckets`);
+    }
 
     const outputPath = join(outputDir, `${videoId}.mp4`);
 
     if (await Bun.file(outputPath).exists()) {
       log.info(`Video already downloaded: ${outputPath}`);
-      return { videoId, title, duration, uploadDate, filePath: outputPath };
+      return {
+        videoId,
+        title,
+        duration,
+        uploadDate,
+        filePath: outputPath,
+        thumbnail,
+        channel,
+        heatmap,
+      };
     }
 
     log.info(`Downloading: ${title} (${Math.round(duration / 60)} min)`);
 
+    const ffmpegBin = getFfmpegBin();
+    const ffmpegArgs = ffmpegBin !== "ffmpeg" ? ["--ffmpeg-location", dirname(ffmpegBin)] : [];
+
     const dlArgs = [
       ...ytCmd,
+      ...ffmpegArgs,
       "-f",
       "bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestvideo+bestaudio/best",
       "--merge-output-format",
@@ -101,6 +134,7 @@ export class Downloader {
       log.warn("Download with browser cookies failed. Retrying without cookies...");
       const retryArgs = [
         ...ytCmd,
+        ...ffmpegArgs,
         "-f",
         "bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestvideo+bestaudio/best",
         "--merge-output-format",
@@ -119,6 +153,7 @@ export class Downloader {
       log.warn("Standard format download failed. Retrying with universal fallback format...");
       const fallbackArgs = [
         ...ytCmd,
+        ...ffmpegArgs,
         "-f",
         "best/b",
         "--merge-output-format",
@@ -142,7 +177,16 @@ export class Downloader {
     }
 
     log.info(`Downloaded: ${outputPath}`);
-    return { videoId, title, duration, uploadDate, filePath: outputPath };
+    return {
+      videoId,
+      title,
+      duration,
+      uploadDate,
+      filePath: outputPath,
+      thumbnail,
+      channel,
+      heatmap,
+    };
   }
 
   async listChannelVideos(channelUrl: string, limit?: number): Promise<string[]> {

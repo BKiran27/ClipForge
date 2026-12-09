@@ -4,7 +4,7 @@
 
 **Autonomous AI-Powered Pipeline: Long-Form Videos → Viral Vertical Reels & Shorts**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-6366f1.svg?style=for-the-badge)](https://github.com/BKiran27/ClipForge)
+[![Version](https://img.shields.io/badge/version-3.0.0-6366f1.svg?style=for-the-badge)](https://github.com/BKiran27/ClipForge)
 [![Runtime](https://img.shields.io/badge/Bun-1.4+-black.svg?style=for-the-badge&logo=bun)](https://bun.sh/)
 [![AI Engine](https://img.shields.io/badge/Google_Gemini-2.0_Flash-4285F4.svg?style=for-the-badge&logo=google)](https://aistudio.google.com/)
 [![Video Engine](https://img.shields.io/badge/Remotion_+_FFmpeg-FF0050.svg?style=for-the-badge&logo=react)](https://www.remotion.dev/)
@@ -27,19 +27,21 @@ It combines **Google Gemini 2.0** for psychological hook identification, **FFmpe
 
 ## ✨ Features
 
-- 🎯 **AI Viral Moment Detection**: Analyzes video transcripts using Gemini to identify compelling 30-90 second segments with high curiosity hooks, narrative payoffs, and viral scores (1-10).
+- 🎯 **Multi-Signal Viral Discovery & YouTube Heatmap**: Combines Gemini AI (or the zero-key Built-in Smart Heuristic Engine) with YouTube's **"Most Replayed"** retention heatmap, speech velocity, curiosity hooks, and topic filtering (`--topic`).
+- 🧠 **5-Factor Virality Scorecard & Boundary Snapping**: Scores every clip across Hook, Flow, Engagement, Payoff, and Replay Boost, then snaps boundaries cleanly to sentence ends so clips never cut mid-word.
 - 🔄 **Smart Overlap Deduplication**: Automatically resolves overlapping segments so you always get diverse, high-performing clips.
-- ✂️ **Lossless Silence Removal**: Detects pauses and dead air (`silencedetect`) and cuts them out while maintaining flawless audio-video lip sync.
-- 🎨 **Multi-Layout Video Engine**:
-  - **✨ Blur Background (Studio Standard)**: Centers original 16:9 video with a smooth, zoomed and blurred ambient background filling the 9:16 vertical canvas.
-  - **🎮 Split-Screen (Gameplay/Satisfying)**: Stacks source lecture/podcast footage on top with Subway Surfers or satisfying background gameplay on the bottom.
-  - **📐 Center Crop**: Direct 9:16 portrait framing for single-speaker content.
-- 💬 **Dynamic Animated Captions**: React-powered Remotion rendering with word-by-word active highlighting (`#FFD700` gold pop), black contrast outline, and clean typography.
+- ✂️ **Lossless Silence Removal & Broadcast Audio**: Detects pauses (`silencedetect`), preserves lip sync, and applies EBU R128 loudness normalization (`loudnorm -16 LUFS`).
+- 🎨 **4 Layouts & 3 Aspect Ratios (`9:16`, `1:1`, `16:9`)**:
+  - **✨ Blur Background (Studio Standard)**: Centers original video with smooth ambient blurred canvas.
+  - **🎮 Split-Screen (Gameplay/Satisfying)**: Stacks source video with gameplay/procedural background.
+  - **🎙️ Podcast Dual-Cam Split**: Splits left/right speakers cleanly into stacked portrait framing.
+  - **📐 Center Crop**: Direct portrait/square/wide subject framing.
+- 💬 **Kinetic Remotion Captions (Native VP9 Alpha)**: Zero-halo transparent overlay with spring word-pop animations, retention progress bar, 3-second hook banner, auto-emoji emphasis, and 4 presets (`hormozi`, `mrbeast`, `neon`, `minimal`).
 - ⚡ **3-Tier Resilient Transcription Engine**:
-  - **Tier 1**: Instant fetch via YouTube Transcript API.
+  - **Tier 1**: Instant multi-language fetch via YouTube Transcript API.
   - **Tier 2**: Fallback to `yt-dlp` subtitle extraction (bypasses IP blocks).
-  - **Tier 3**: Offline local transcription with `faster-whisper` CTranslate2 (no cloud dependency required).
-- 🖥️ **Interactive Web Studio**: Integrated dark-mode web dashboard with real-time stage progress, in-browser 9:16 video player, and 1-click MP4 downloads.
+  - **Tier 3**: Offline local transcription with `faster-whisper` CTranslate2 + ambient fallback for music/gaming.
+- 🖥️ **Interactive Web Studio Pro**: Real-time stage progress, retention heatmap timeline, inline **Trim & Re-Render** editor, one-click **Publish Kit** copy, HTTP 206 seeking player, `.srt` download, and **Batch ZIP Export**.
 - 💾 **SQLite Checkpoint Persistence**: Full state recovery across crashes or restarts via WAL-mode SQLite database (`clips resume <run-id>`).
 
 ---

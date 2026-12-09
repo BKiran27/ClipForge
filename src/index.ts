@@ -14,25 +14,43 @@ const log = createLogger("cli");
 const program = new Command()
   .name("clips")
   .description(
-    "🎬 Clips - AI-powered pipeline that converts long-form videos into viral vertical clips with animated captions",
+    "🎬 ClipForge - Autonomous AI pipeline that converts long-form videos into viral vertical clips with animated captions",
   )
-  .version("2.0.0");
+  .version("3.0.0");
 
 program
   .command("pipeline")
   .description("Run the full pipeline for a YouTube video")
   .argument("<url>", "YouTube video URL")
-  .option("-l, --layout <style>", "Layout: blur-background, split-screen, center-crop", "auto")
+  .option(
+    "-l, --layout <style>",
+    "Layout: blur-background, split-screen, podcast-split, center-crop, auto",
+    "auto",
+  )
+  .option("-a, --aspect <ratio>", "Aspect ratio: 9:16, 1:1, 16:9", "9:16")
+  .option("-t, --theme <preset>", "Caption theme: hormozi, mrbeast, neon, minimal", "hormozi")
+  .option("-q, --topic <prompt>", "Focus topic / prompt to filter viral moments", "")
   .option("-m, --max-clips <n>", "Maximum clips to process (0 = all)", "0")
   .option("-s, --speed <multiplier>", "Clip playback speed multiplier", "1.2")
   .option("-c, --cookies <browser>", "Browser to extract cookies from (chrome, edge, firefox)")
   .action(
     async (
       url: string,
-      opts: { layout: string; maxClips: string; speed: string; cookies?: string },
+      opts: {
+        layout: string;
+        aspect: string;
+        theme: string;
+        topic: string;
+        maxClips: string;
+        speed: string;
+        cookies?: string;
+      },
     ) => {
       const config = loadConfig({
         layout: opts.layout as any,
+        aspectRatio: opts.aspect as any,
+        captionTheme: opts.theme as any,
+        topicPrompt: opts.topic,
         maxClips: parseInt(opts.maxClips, 10),
         clipSpeed: parseFloat(opts.speed),
         ytCookiesBrowser: opts.cookies,

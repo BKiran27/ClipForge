@@ -52,12 +52,16 @@ from youtube_transcript_api import YouTubeTranscriptApi
 video_id = sys.argv[1]
 try:
     ytt = YouTubeTranscriptApi()
-    fetched = ytt.fetch(video_id)
+    try:
+        fetched = ytt.fetch(video_id)
+    except Exception:
+        transcript_list = ytt.list(video_id)
+        first = next(iter(transcript_list))
+        fetched = first.fetch()
     snippets = [{"text": s.text, "start": s.start, "duration": s.duration} for s in fetched.snippets]
     print(json.dumps(snippets))
 except Exception as e:
     try:
-        # Fallback to get_transcript static method
         raw = YouTubeTranscriptApi.get_transcript(video_id, languages=['en', 'en-US', 'en-GB'])
         snippets = [{"text": s["text"], "start": s["start"], "duration": s["duration"]} for s in raw]
         print(json.dumps(snippets))
@@ -142,7 +146,7 @@ except Exception as e:
     log.info(`Running Whisper transcription (model: ${config.whisperModel})...`);
     const pythonBin = await getPythonBin();
 
-    // Strategy 1: faster-whisper (high speed CTranslate2)
+    // Strategy 1: faster-whisper (high speed CTranslate2) with auto language detection
     const fasterScript = `
 import json, sys
 sys.stdout.reconfigure(encoding='utf-8')
@@ -150,7 +154,7 @@ from faster_whisper import WhisperModel
 model_name = sys.argv[1]
 audio_path = sys.argv[2]
 model = WhisperModel(model_name, device="cpu", compute_type="int8")
-segments_gen, info = model.transcribe(audio_path, language="en")
+segments_gen, info = model.transcribe(audio_path)
 out = []
 for s in segments_gen:
     out.append({"text": s.text.strip(), "start": s.start, "end": s.end, "duration": s.end - s.start})
@@ -188,7 +192,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 model_name = sys.argv[1]
 audio_path = sys.argv[2]
 model = whisper.load_model(model_name)
-result = model.transcribe(audio_path, language="en")
+result = model.transcribe(audio_path)
 segments = [{"text": s["text"].strip(), "start": s["start"], "end": s["end"], "duration": s["end"] - s["start"]} for s in result["segments"]]
 print(json.dumps(segments))
 `;

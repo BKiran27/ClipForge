@@ -1,5 +1,6 @@
 import { describe, test, expect, afterAll } from "bun:test";
 import { VideoProcessor } from "../../src/modules/video-processor";
+import { loadConfig } from "../../src/config";
 import { runFfprobe } from "../../src/utils/ffmpeg";
 import { mkdirSync, rmSync, existsSync } from "fs";
 import { join } from "path";
@@ -133,5 +134,31 @@ describe("VideoProcessor", () => {
     const info = await runFfprobe(result);
     expect(info.width).toBe(1080);
     expect(info.height).toBe(1920);
+  }, 60_000);
+
+  test("composeReel supports podcast-split and 1:1 aspect ratio", async () => {
+    await createTestVideo();
+    const vp = new VideoProcessor();
+    const cfg = loadConfig({
+      layout: "podcast-split",
+      aspectRatio: "1:1",
+      normalizeAudio: true,
+      paths: {
+        data: TMP,
+        output: TMP,
+        assets: TMP,
+        subwaySurfers: join(TMP, "no-surfers"),
+        checkpointDb: join(TMP, "test.db"),
+      },
+    });
+
+    const outputPath = join(TMP, "podcast_square.mp4");
+    const result = await vp.composeReel(TEST_VIDEO, cfg, outputPath);
+    expect(existsSync(result)).toBe(true);
+
+    const info = await runFfprobe(result);
+    expect(info.width).toBe(1080);
+    expect(info.height).toBe(1080);
+    expect(info.audioCodec).toBe("aac");
   }, 60_000);
 });

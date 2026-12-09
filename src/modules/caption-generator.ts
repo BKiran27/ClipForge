@@ -1,12 +1,12 @@
 import { createLogger } from "../utils/logger";
-import { getVideoDuration, runFfmpeg } from "../utils/ffmpeg";
+import { getVideoDuration, runFfmpeg, runFfprobe } from "../utils/ffmpeg";
 import { ensureDir } from "../utils/fs";
 import { getPythonBin } from "../utils/exec";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
-import { dirname, resolve, join } from "path";
-import { existsSync } from "fs";
-import type { Config } from "../config";
+import { basename, dirname, resolve, join } from "path";
+import { existsSync, rmSync } from "fs";
+import { resolveOutputDimensions, type Config } from "../config";
 import type { CaptionWord, CaptionGroup, CaptionOverlayProps } from "../remotion/types";
 
 const log = createLogger("captions");
@@ -59,6 +59,7 @@ export class CaptionGenerator {
       config,
       workDir,
       clipDuration,
+      basename(outputPath, ".webm"),
     );
     log.info(`Extracted ${whisperWords.length} words for captions`);
 
@@ -77,8 +78,7 @@ export class CaptionGenerator {
     const groups = this.groupWords(framed);
     const postSpeedDuration = clipDuration / speed;
     const durationInFrames = Math.ceil(postSpeedDuration * FPS);
-    const width = config.outputWidth;
-    const height = config.outputHeight;
+    const { width, height } = resolveOutputDimensions(config);
 
     const inputProps: CaptionOverlayProps = {
       groups,
@@ -88,6 +88,7 @@ export class CaptionGenerator {
       durationInFrames,
       theme: config.captionTheme || "hormozi",
       hookTitle: hookTitle || undefined,
+      showProgressBar: config.showProgressBar ?? true,
     };
 
     log.info(`Rendering caption overlay (${groups.length} groups, ${durationInFrames} frames)...`);
@@ -125,21 +126,31 @@ export class CaptionGenerator {
     config: Config,
     workDir: string,
     duration: number,
+    clipPrefix: string = "caption",
   ): Promise<WhisperWord[]> {
-    const wavPath = join(workDir, "caption_audio.wav");
-    await runFfmpeg(["-i", videoPath, "-ar", "16000", "-ac", "1", "-f", "wav", "-y", wavPath]);
+    const probe = await runFfprobe(videoPath);
+    if (!probe.audioCodec) {
+      log.info("No audio track detected; skipping speech word extraction");
+      return [];
+    }
 
-    // Engine 1: faster-whisper (Python)
+    const wavPath = join(workDir, `${clipPrefix}_audio.wav`);
+    const jsonBase = join(workDir, `${clipPrefix}_words`);
+
     try {
-      const pythonBin = await getPythonBin();
-      const script = `
+      await runFfmpeg(["-i", videoPath, "-ar", "16000", "-ac", "1", "-f", "wav", "-y", wavPath]);
+
+      // Engine 1: faster-whisper (Python) with automatic language detection
+      try {
+        const pythonBin = await getPythonBin();
+        const script = `
 import json, sys
 sys.stdout.reconfigure(encoding='utf-8')
 from faster_whisper import WhisperModel
 model_name = sys.argv[1]
 audio_path = sys.argv[2]
 model = WhisperModel(model_name, device="cpu", compute_type="int8")
-segments, _ = model.transcribe(audio_path, word_timestamps=True, language="en")
+segments, _ = model.transcribe(audio_path, word_timestamps=True)
 words = []
 for s in segments:
     if s.words:
@@ -148,78 +159,81 @@ for s in segments:
             if clean:
                 words.append({"word": clean, "start": round(w.start, 3), "end": round(w.end, 3)})
     else:
-        # Fallback to segment split
         for part in s.text.strip().split():
             words.append({"word": part, "start": round(s.start, 3), "end": round(s.end, 3)})
 print(json.dumps(words))
 `;
-      const proc = Bun.spawn([pythonBin, "-c", script, config.whisperModel, wavPath], {
-        stdout: "pipe",
-        stderr: "pipe",
-        env: { ...process.env, PYTHONIOENCODING: "utf-8" },
-      });
-      const stdout = await new Response(proc.stdout).text();
-      const exitCode = await proc.exited;
-
-      if (exitCode === 0 && stdout.trim()) {
-        const words = JSON.parse(stdout) as WhisperWord[];
-        if (words.length > 0) return words;
-      }
-    } catch (err) {
-      log.warn(`faster-whisper caption extraction failed: ${err}`);
-    }
-
-    // Engine 2: whisper-cli if available
-    const modelPath = join(MODELS_DIR, `ggml-${config.whisperModel}.bin`);
-    if (existsSync(modelPath)) {
-      try {
-        const jsonBase = join(workDir, "caption_words");
-        const proc = Bun.spawn(
-          [
-            WHISPER_CLI,
-            "-m",
-            modelPath,
-            "-f",
-            wavPath,
-            "-l",
-            "en",
-            "-oj",
-            "--output-json-full",
-            "-of",
-            jsonBase,
-            "-np",
-          ],
-          { stdout: "pipe", stderr: "pipe" },
-        );
+        const proc = Bun.spawn([pythonBin, "-c", script, config.whisperModel, wavPath], {
+          stdout: "pipe",
+          stderr: "pipe",
+          env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+        });
+        const stdout = await new Response(proc.stdout).text();
         const exitCode = await proc.exited;
-        if (exitCode === 0) {
-          const jsonPath = `${jsonBase}.json`;
-          const json = await Bun.file(jsonPath).json();
-          const words: WhisperWord[] = [];
-          for (const segment of json.transcription || []) {
-            for (const token of segment.tokens || []) {
-              const text = token.text.trim();
-              if (!text || text.startsWith("[")) continue;
-              words.push({
-                word: text,
-                start: token.offsets.from / 1000,
-                end: token.offsets.to / 1000,
-              });
-            }
-          }
+
+        if (exitCode === 0 && stdout.trim()) {
+          const words = JSON.parse(stdout) as WhisperWord[];
           if (words.length > 0) return words;
         }
       } catch (err) {
-        log.warn(`whisper-cli failed: ${err}`);
+        log.warn(`faster-whisper caption extraction failed: ${err}`);
       }
-    }
 
-    // Fallback: estimate word timestamps evenly across duration
-    log.warn("Falling back to speech estimation for captions");
-    return [
-      { word: "VIRAL", start: 0.2, end: 1.0 },
-      { word: "MOMENT", start: 1.0, end: Math.min(2.0, duration) },
-    ];
+      // Engine 2: whisper-cli if available
+      const modelPath = join(MODELS_DIR, `ggml-${config.whisperModel}.bin`);
+      if (existsSync(modelPath)) {
+        try {
+          const proc = Bun.spawn(
+            [
+              WHISPER_CLI,
+              "-m",
+              modelPath,
+              "-f",
+              wavPath,
+              "-l",
+              "auto",
+              "-oj",
+              "--output-json-full",
+              "-of",
+              jsonBase,
+              "-np",
+            ],
+            { stdout: "pipe", stderr: "pipe" },
+          );
+          const exitCode = await proc.exited;
+          if (exitCode === 0) {
+            const jsonPath = `${jsonBase}.json`;
+            const json = await Bun.file(jsonPath).json();
+            const words: WhisperWord[] = [];
+            for (const segment of json.transcription || []) {
+              for (const token of segment.tokens || []) {
+                const text = token.text.trim();
+                if (!text || text.startsWith("[")) continue;
+                words.push({
+                  word: text,
+                  start: token.offsets.from / 1000,
+                  end: token.offsets.to / 1000,
+                });
+              }
+            }
+            if (words.length > 0) return words;
+          }
+        } catch (err) {
+          log.warn(`whisper-cli failed: ${err}`);
+        }
+      }
+
+      // Fallback: estimate word timestamps cleanly across start
+      log.warn("Falling back to speech estimation for captions");
+      return [
+        { word: "VIRAL", start: 0.2, end: 1.0 },
+        { word: "MOMENT", start: 1.0, end: Math.min(2.0, duration) },
+      ];
+    } finally {
+      if (existsSync(wavPath)) rmSync(wavPath, { force: true });
+      const jsonPath = `${jsonBase}.json`;
+      if (existsSync(jsonPath)) rmSync(jsonPath, { force: true });
+    }
   }
 
   private groupWords(words: CaptionWord[]): CaptionGroup[] {
