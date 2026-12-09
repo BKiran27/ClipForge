@@ -32,6 +32,24 @@ describe("Transcriber", () => {
     rmSync(TMP, { recursive: true, force: true });
   });
 
+  test("parseVtt ignores WEBVTT/Kind/Language headers and deduplicates cues", () => {
+    const transcriber = new Transcriber();
+    const vtt = `WEBVTT
+Kind: captions
+Language: en
+
+00:00:01.000 --> 00:00:04.000
+Hello world!
+
+00:00:04.000 --> 00:00:07.500
+<c>This is</c> clean text.
+`;
+    const parsed = transcriber.parseVtt(vtt);
+    expect(parsed.length).toBe(2);
+    expect(parsed[0].text).toBe("Hello world!");
+    expect(parsed[1].text).toBe("This is clean text.");
+  });
+
   test("fromYouTube fetches transcript for known video", async () => {
     const transcriber = new Transcriber();
     const config = {

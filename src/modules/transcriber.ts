@@ -250,6 +250,7 @@ print(json.dumps(segments))
 
     let currentStart = 0;
     let currentEnd = 0;
+    let inCue = false;
     let textBuffer: string[] = [];
 
     const parseSeconds = (ts: string): number => {
@@ -260,17 +261,16 @@ print(json.dumps(segments))
       return parseFloat(parts[0]) * 60 + parseFloat(parts[1]);
     };
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      const match = trimmed.match(timeRegex);
-
-      if (match) {
-        if (textBuffer.length > 0 && currentEnd > currentStart) {
-          const text = textBuffer
-            .join(" ")
-            .replace(/<[^>]+>/g, "")
-            .trim();
-          if (text) {
+    const flushCue = () => {
+      if (inCue && textBuffer.length > 0 && currentEnd > currentStart) {
+        const text = textBuffer
+          .join(" ")
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (text) {
+          const prev = results[results.length - 1];
+          if (!prev || prev.text !== text) {
             results.push({
               text,
               start: currentStart,
@@ -278,35 +278,36 @@ print(json.dumps(segments))
               duration: currentEnd - currentStart,
             });
           }
-          textBuffer = [];
         }
+      }
+      textBuffer = [];
+    };
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      const match = trimmed.match(timeRegex);
+
+      if (match) {
+        flushCue();
+        inCue = true;
         currentStart = parseSeconds(match[1]);
         currentEnd = parseSeconds(match[2]);
+      } else if (!trimmed) {
+        flushCue();
+        inCue = false;
       } else if (
-        trimmed &&
+        inCue &&
         !trimmed.startsWith("WEBVTT") &&
         !trimmed.startsWith("NOTE") &&
+        !trimmed.startsWith("Kind:") &&
+        !trimmed.startsWith("Language:") &&
         !/^\d+$/.test(trimmed)
       ) {
         textBuffer.push(trimmed);
       }
     }
 
-    if (textBuffer.length > 0 && currentEnd > currentStart) {
-      const text = textBuffer
-        .join(" ")
-        .replace(/<[^>]+>/g, "")
-        .trim();
-      if (text) {
-        results.push({
-          text,
-          start: currentStart,
-          end: currentEnd,
-          duration: currentEnd - currentStart,
-        });
-      }
-    }
-
+    flushCue();
     return results;
   }
 
