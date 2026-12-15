@@ -74,9 +74,9 @@ program
 program
   .command("serve")
   .description("Start the interactive Clips Web Studio dashboard")
-  .option("-p, --port <number>", "Port to listen on", "3000")
-  .action((opts: { port: string }) => {
-    const port = parseInt(opts.port, 10) || 3000;
+  .option("-p, --port <number>", "Port to listen on")
+  .action((opts: { port?: string }) => {
+    const port = parseInt(opts.port || process.env.PORT || "3000", 10) || 3000;
     startWebServer(port);
   });
 

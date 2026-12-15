@@ -44,5 +44,5 @@ COPY . .
 EXPOSE 3000
 ENV PORT=3000
 
-# Start Clips Studio Web Dashboard
-CMD ["bun", "run", "serve", "-p", "3000"]
+# Start Clips Studio Web Dashboard (binds to $PORT when set by cloud host)
+CMD ["bun", "run", "src/index.ts", "serve"]

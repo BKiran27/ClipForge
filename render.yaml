@@ -5,6 +5,7 @@ services:
     dockerfilePath: Dockerfile
     plan: starter
     region: oregon
+    healthCheckPath: /api/health
     envVars:
       - key: GEMINI_API_KEY
         sync: false
