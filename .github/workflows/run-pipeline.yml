@@ -88,17 +88,37 @@ jobs:
       - name: Run ClipForge Pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INPUT_URL: ${{ inputs.youtube_url }}
+          INPUT_LAYOUT: ${{ inputs.layout }}
+          INPUT_ASPECT: ${{ inputs.aspect_ratio }}
+          INPUT_THEME: ${{ inputs.caption_theme }}
+          INPUT_TOPIC: ${{ inputs.topic_prompt }}
+          INPUT_MAX_CLIPS: ${{ inputs.max_clips }}
         run: |
-          bun run src/index.ts pipeline "${{ inputs.youtube_url }}" \
-            --layout "${{ inputs.layout }}" \
-            --aspect "${{ inputs.aspect_ratio }}" \
-            --theme "${{ inputs.caption_theme }}" \
-            --topic "${{ inputs.topic_prompt }}" \
-            --max-clips "${{ inputs.max_clips }}"
+          bun run src/index.ts pipeline "$INPUT_URL" \
+            --layout "$INPUT_LAYOUT" \
+            --aspect "$INPUT_ASPECT" \
+            --theme "$INPUT_THEME" \
+            --topic "$INPUT_TOPIC" \
+            --max-clips "$INPUT_MAX_CLIPS"
+
+      - name: Summarize Generated Clips
+        if: always()
+        run: |
+          echo "### 🎬 ClipForge Cloud Runner Output" >> "$GITHUB_STEP_SUMMARY"
+          if [ -d output ]; then
+            find output -type f \( -name "*.mp4" -o -name "*.srt" \) | sort | while read -r f; do
+              echo "- \`$f\` ($(du -h "$f" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            echo "No output directory generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload Extracted Clips as Artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: viral-clips
           path: output/
+          if-no-files-found: warn
           retention-days: 14
