@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClipForge Studio — GitHub Cloud Video Clipper</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #111115;
+      --surface-2: #18181f;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(99, 102, 241, 0.45);
+      --text: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #6366f1;
+      --accent-2: #8b5cf6;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.14), transparent 42%),
+                  radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.1), transparent 40%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    a { color: #a5b4fc; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 18px 64px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 26px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+    }
+
+    .brand h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand p {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: rgba(17, 17, 21, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      backdrop-filter: blur(10px);
+    }
+
+    .card h2 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-sub {
+      color: var(--muted);
+      font-size: 0.86rem;
+      margin-bottom: 18px;
+    }
+
+    .field { margin-bottom: 14px; }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #d4d4d8;
+      margin-bottom: 6px;
+    }
+
+    input, select {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 560px) {
+      .row-2 { grid-template-columns: 1fr; }
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    button, .btn-link {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.12s, opacity 0.15s;
+    }
+
+    button:hover, .btn-link:hover {
+      opacity: 0.93;
+      text-decoration: none;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      flex: 1;
+      min-width: 190px;
+    }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .notice {
+      margin-top: 14px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+    }
+
+    .notice.ok {
+      border-color: rgba(16, 185, 129, 0.4);
+      background: rgba(16, 185, 129, 0.08);
+      color: #a7f3d0;
+    }
+
+    .notice.err {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.1);
+      color: #fecaca;
+    }
+
+    .notice.info {
+      border-color: rgba(99, 102, 241, 0.4);
+      background: rgba(99, 102, 241, 0.09);
+      color: #c7d2fe;
+    }
+
+    .runs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .run-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .run-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .badge {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .badge.success { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .badge.running { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
+    .badge.failed { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .badge.queued { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+
+    .run-meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .steps-box {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .step-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+    }
+
+    .token-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .token-row input { flex: 1; }
+
+    .small-hint {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+
+    .stack-gap {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">🎬</div>
+        <div>
+          <h1>ClipForge Studio</h1>
+          <p>Hosted on GitHub Pages • Powered by GitHub Actions Cloud Runner</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="pill"><span class="dot"></span> BKiran27/ClipForge</span>
+        <a class="pill" href="https://github.com/BKiran27/ClipForge" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="pill" href="https://github.com/BKiran27/ClipForge/actions/workflows/run-pipeline.yml" target="_blank" rel="noopener">Actions Runner</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Extract Clips Form -->
+      <div class="card">
+        <h2>🚀 Extract Viral Clips on GitHub</h2>
+        <p class="card-sub">
+          Runs the full ClipForge pipeline (<code>yt-dlp</code> → <code>faster-whisper</code> → viral hook detection → <code>FFmpeg</code> + Remotion captions) directly on GitHub cloud runners.
+        </p>
+
+        <form id="clipForm">
+          <div class="field">
+            <label for="youtubeUrl">YouTube Video URL</label>
+            <input id="youtubeUrl" type="url" required placeholder="https://www.youtube.com/watch?v=..." value="https://www.youtube.com/watch?v=dQw4w9WgXcQ" />
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="layout">Video Layout</label>
+              <select id="layout">
+                <option value="blur-background" selected>✨ Blur Background (Studio Standard)</option>
+                <option value="split-screen">🎮 Split-Screen Gameplay</option>
+                <option value="podcast-split">🎙️ Podcast Dual-Cam Split</option>
+                <option value="center-crop">📐 Center Crop</option>
+                <option value="auto">🤖 Auto Detect</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="aspectRatio">Aspect Ratio</label>
+              <select id="aspectRatio">
+                <option value="9:16" selected>📱 9:16 Vertical (Shorts / Reels)</option>
+                <option value="1:1">🟦 1:1 Square</option>
+                <option value="16:9">🖥️ 16:9 Widescreen</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="captionTheme">Caption Theme</label>
+              <select id="captionTheme">
+                <option value="hormozi" selected>🔥 Hormozi Bold</option>
+                <option value="mrbeast">⚡ MrBeast Pop</option>
+                <option value="neon">💎 Neon Cyber</option>
+                <option value="minimal">🪶 Minimal Clean</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="maxClips">Max Clips</label>
+              <select id="maxClips">
+                <option value="1">1 Clip (Fastest)</option>
+                <option value="2" selected>2 Clips</option>
+                <option value="3">3 Clips</option>
+                <option value="5">5 Clips</option>
+                <option value="0">All Detected Clips</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="topicPrompt">Optional Topic / Hook Filter</label>
+            <input id="topicPrompt" type="text" placeholder="e.g. startup advice, funny moments, coding tips" />
+          </div>
+
+          <div class="field">
+            <label for="ghToken">GitHub Token (Required to trigger runs directly from this page)</label>
+            <div class="token-row">
+              <input id="ghToken" type="password" placeholder="github_pat_... (stored locally in your browser only)" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="saveTokenBtn">Save</button>
+            </div>
+            <p class="small-hint">
+              Create a fine-grained PAT on GitHub with <strong>Actions: Read &amp; write</strong> for <code>BKiran27/ClipForge</code>. Without a token, use <strong>Open on GitHub Actions</strong>.
+            </p>
+          </div>
+
+          <div class="btn-row">
+            <button type="submit" class="btn-primary" id="runBtn">⚡ Run on GitHub Cloud</button>
+            <a class="btn-link btn-secondary" href="https://github.com/BKiran27/ClipForge/actions/workflows/run-pipeline.yml" target="_blank" rel="noopener">
+              Open on GitHub Actions ↗
+            </a>
+          </div>
+        </form>
+
+        <div id="statusBox" class="notice" style="display:none;"></div>
+        <div id="activeSteps" class="steps-box" style="display:none;"></div>
+      </div>
+
+      <!-- Right: Live Runs & Optional Self-Hosted Server -->
+      <div class="stack-gap">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <h2>📦 Recent GitHub Cloud Runs</h2>
+            <button type="button" class="btn-secondary" id="refreshRunsBtn" style="padding:6px 10px; font-size:0.78rem;">↻ Refresh</button>
+          </div>
+          <p class="card-sub">Live status &amp; downloadable MP4 artifacts from <code>BKiran27/ClipForge</code>.</p>
+          <div id="runsList" class="runs-list">
+            <div class="notice">Loading recent GitHub Actions runs...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>🖥️ Connect Optional Studio Server</h2>
+          <p class="card-sub">Already running ClipForge locally or on Render/Railway? Check its live health or jump straight into it.</p>
+          <div class="field">
+            <label for="serverUrl">Backend Server URL</label>
+            <div class="token-row">
+              <input id="serverUrl" type="url" placeholder="http://localhost:3001" />
+              <button type="button" class="btn-secondary" id="checkServerBtn">Check</button>
+            </div>
+          </div>
+          <div id="serverStatus" class="notice" style="display:none;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const REPO = "BKiran27/ClipForge";
+    const WORKFLOW_FILE = "run-pipeline.yml";
+    const TOKEN_KEY = "clipforge_gh_pat";
+    const SERVER_KEY = "clipforge_server_url";
+
+    const ghTokenEl = document.getElementById("ghToken");
+    const statusBox = document.getElementById("statusBox");
+    const activeSteps = document.getElementById("activeSteps");
+    const runsList = document.getElementById("runsList");
+    const runBtn = document.getElementById("runBtn");
+    const serverUrlEl = document.getElementById("serverUrl");
+    const serverStatusEl = document.getElementById("serverStatus");
+
+    let pollTimer = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showStatus(msg, type = "info") {
+      statusBox.style.display = "block";
+      statusBox.className = "notice " + type;
+      statusBox.innerHTML = msg;
+    }
+
+    function getHeaders() {
+      const token = (ghTokenEl.value || localStorage.getItem(TOKEN_KEY) || "").trim();
+      const headers = { Accept: "application/vnd.github+json" };
+      if (token) headers.Authorization = "Bearer " + token;
+      return headers;
+    }
+
+    function badgeClass(run) {
+      if (run.status === "completed") {
+        return run.conclusion === "success" ? "success" : "failed";
+      }
+      return run.status === "in_progress" ? "running" : "queued";
+    }
+
+    function badgeLabel(run) {
+      if (run.status === "completed") return run.conclusion || "completed";
+      return run.status.replace("_", " ");
+    }
+
+    async function fetchRuns() {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=6`, {
+          headers: getHeaders(),
+        });
+        if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+        const data = await res.json();
+        const runs = data.workflow_runs || [];
+        if (runs.length === 0) {
+          runsList.innerHTML = `<div class="notice">No cloud runner jobs yet. Trigger one on the left!</div>`;
+          return;
+        }
+
+        const items = await Promise.all(
+          runs.map(async (run) => {
+            let artifactHtml = "";
+            if (run.status === "completed" && run.conclusion === "success") {
+              try {
+                const aRes = await fetch(run.artifacts_url, { headers: getHeaders() });
+                if (aRes.ok) {
+                  const aData = await aRes.json();
+                  const art = (aData.artifacts || [])[0];
+                  if (art) {
+                    const mb = (art.size_in_bytes / (1024 * 1024)).toFixed(1);
+                    artifactHtml = `<a href="${escapeHtml(run.html_url)}#artifacts" target="_blank" rel="noopener">⬇ Download ${escapeHtml(art.name)} (${mb} MB)</a>`;
+                  }
+                }
+              } catch {}
+            }
+            const when = new Date(run.created_at).toLocaleString();
+            return `
+              <div class="run-item">
+                <div class="run-top">
+                  <strong>Run #${escapeHtml(run.run_number)}</strong>
+                  <span class="badge ${badgeClass(run)}">${escapeHtml(badgeLabel(run))}</span>
+                </div>
+                <div class="run-meta">
+                  <span>${escapeHtml(when)}</span>
+                  <a href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">View Logs ↗</a>
+                  ${artifactHtml}
+                </div>
+              </div>
+            `;
+          })
+        );
+        runsList.innerHTML = items.join("");
+      } catch (err) {
+        runsList.innerHTML = `<div class="notice err">Failed to load GitHub runs: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function trackRun(runId) {
+      if (pollTimer) clearInterval(pollTimer);
+      activeSteps.style.display = "flex";
+
+      const update = async () => {
+        try {
+          const [runRes, jobsRes] = await Promise.all([
+            fetch(`https://api.github.com/repos/${REPO}/actions/runs/${runId}`, { headers: getHeaders() }),
+            fetch(`https://api.github.com/repos/${REPO}/actions/runs/${runId}/jobs`, { headers: getHeaders() }),
+          ]);
+          if (!runRes.ok || !jobsRes.ok) return;
+          const run = await runRes.json();
+          const jobs = await jobsRes.json();
+          const steps = (jobs.jobs?.[0]?.steps || []).filter((s) => s.number <= 11);
+
+          activeSteps.innerHTML = steps
+            .map((s) => {
+              const icon =
+                s.status === "completed"
+                  ? s.conclusion === "success"
+                    ? "✅"
+                    : "❌"
+                  : s.status === "in_progress"
+                  ? "⏳"
+                  : "▫️";
+              return `<div class="step-row"><span>${icon} ${escapeHtml(s.name)}</span><span style="color:var(--muted)">${escapeHtml(s.conclusion || s.status)}</span></div>`;
+            })
+            .join("");
+
+          if (run.status === "completed") {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            runBtn.disabled = false;
+            fetchRuns();
+            if (run.conclusion === "success") {
+              showStatus(
+                `✅ Run #${escapeHtml(run.run_number)} completed! <a href="${escapeHtml(run.html_url)}#artifacts" target="_blank" rel="noopener">Open Run &amp; Download Clips ↗</a>`,
+                "ok"
+              );
+            } else {
+              showStatus(
+                `❌ Run #${escapeHtml(run.run_number)} finished with status: <strong>${escapeHtml(run.conclusion)}</strong>. <a href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">Inspect Logs ↗</a>`,
+                "err"
+              );
+            }
+          }
+        } catch {}
+      };
+
+      await update();
+      pollTimer = setInterval(update, 5000);
+    }
+
+    document.getElementById("saveTokenBtn").addEventListener("click", () => {
+      const val = ghTokenEl.value.trim();
+      if (val) {
+        localStorage.setItem(TOKEN_KEY, val);
+        showStatus("GitHub token saved in your browser's local storage.", "ok");
+      } else {
+        localStorage.removeItem(TOKEN_KEY);
+        showStatus("Cleared saved GitHub token.", "info");
+      }
+    });
+
+    document.getElementById("refreshRunsBtn").addEventListener("click", fetchRuns);
+
+    document.getElementById("clipForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const token = (ghTokenEl.value || localStorage.getItem(TOKEN_KEY) || "").trim();
+      if (!token) {
+        showStatus(
+          `No GitHub token entered. Either paste a token with <strong>Actions: Read &amp; write</strong> above, or <a href="https://github.com/${REPO}/actions/workflows/${WORKFLOW_FILE}" target="_blank" rel="noopener">click here to trigger directly on GitHub Actions ↗</a>.`,
+          "err"
+        );
+        return;
+      }
+
+      runBtn.disabled = true;
+      showStatus("⏳ Dispatching workflow to GitHub Actions Cloud Runner...", "info");
+
+      try {
+        const beforeRes = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=1`, {
+          headers: getHeaders(),
+        });
+        const beforeData = beforeRes.ok ? await beforeRes.json() : { workflow_runs: [] };
+        const prevId = beforeData.workflow_runs?.[0]?.id || 0;
+
+        const dispatchRes = await fetch(
+          `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+          {
+            method: "POST",
+            headers: { ...getHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ref: "main",
+              inputs: {
+                youtube_url: document.getElementById("youtubeUrl").value.trim(),
+                layout: document.getElementById("layout").value,
+                aspect_ratio: document.getElementById("aspectRatio").value,
+                caption_theme: document.getElementById("captionTheme").value,
+                topic_prompt: document.getElementById("topicPrompt").value.trim(),
+                max_clips: document.getElementById("maxClips").value,
+              },
+            }),
+          }
+        );
+
+        if (!dispatchRes.ok) {
+          const errText = await dispatchRes.text();
+          throw new Error(`GitHub dispatch failed (${dispatchRes.status}): ${errText}`);
+        }
+
+        showStatus("🚀 Workflow queued on GitHub! Locating live run...", "info");
+
+        let newRun = null;
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const rRes = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=3`, {
+            headers: getHeaders(),
+          });
+          if (rRes.ok) {
+            const rData = await rRes.json();
+            newRun = (rData.workflow_runs || []).find((r) => r.id > prevId);
+            if (newRun) break;
+          }
+        }
+
+        await fetchRuns();
+        if (newRun) {
+          showStatus(
+            `⚡ Running on GitHub Actions (#${escapeHtml(newRun.run_number)}) — <a href="${escapeHtml(newRun.html_url)}" target="_blank" rel="noopener">Open Live Run ↗</a>`,
+            "info"
+          );
+          trackRun(newRun.id);
+        } else {
+          runBtn.disabled = false;
+          showStatus("Dispatched! Check the Recent GitHub Cloud Runs list on the right.", "ok");
+        }
+      } catch (err) {
+        runBtn.disabled = false;
+        showStatus(`❌ ${escapeHtml(err.message)}`, "err");
+      }
+    });
+
+    document.getElementById("checkServerBtn").addEventListener("click", async () => {
+      const base = serverUrlEl.value.trim().replace(/\/+$/, "");
+      if (!base) return;
+      localStorage.setItem(SERVER_KEY, base);
+      serverStatusEl.style.display = "block";
+      serverStatusEl.className = "notice info";
+      serverStatusEl.textContent = "Checking " + base + "/api/health ...";
+      try {
+        const res = await fetch(base + "/api/health");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const h = await res.json();
+        serverStatusEl.className = "notice ok";
+        serverStatusEl.innerHTML = `✅ Online (port ${escapeHtml(h.port)}, Gemini: ${h.gemini ? "connected" : "smart heuristic"}) — <a href="${escapeHtml(base)}" target="_blank" rel="noopener">Open Full Studio ↗</a>`;
+      } catch (err) {
+        serverStatusEl.className = "notice err";
+        serverStatusEl.textContent = "Could not reach server: " + err.message;
+      }
+    });
+
+    // Init saved settings
+    const savedToken = localStorage.getItem(TOKEN_KEY);
+    if (savedToken) ghTokenEl.value = savedToken;
+    const savedServer = localStorage.getItem(SERVER_KEY);
+    if (savedServer) serverUrlEl.value = savedServer;
+
+    fetchRuns();
+  </script>
+</body>
+</html>
